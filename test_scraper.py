@@ -5,7 +5,7 @@ import tempfile
 from xml.etree import ElementTree as ET
 import scraper
 
-class TestBongThomScraper(unittest.TestCase):
+class TestCambodiaProjectScraper(unittest.TestCase):
 
     def setUp(self):
         self.temp_db = tempfile.NamedTemporaryFile(delete=False, suffix=".db")
@@ -103,7 +103,7 @@ class TestBongThomScraper(unittest.TestCase):
     def test_telegram_message_chunking(self):
         jobs = [{"title": f"Job Title [Test] *Number* _{i}", "url": f"https://www.bongthom.com/job_{i}"} for i in range(100)]
         MAX_MESSAGE_LENGTH = 3800
-        header = f"🔔 *BongThom Opportunities ({len(jobs)} new)*\n\n"
+        header = f"🔔 *Cambodia Project Opportunities ({len(jobs)} new)*\n\n"
         current_body = header
         messages = []
 
@@ -118,7 +118,7 @@ class TestBongThomScraper(unittest.TestCase):
             line = f"• [{clean_title}]({j['url']})\n"
             if len(current_body) + len(line) > MAX_MESSAGE_LENGTH:
                 messages.append(current_body.strip())
-                current_body = f"🔔 *BongThom Opportunities (Continued)*\n\n{line}"
+                current_body = f"🔔 *Cambodia Project Opportunities (Continued)*\n\n{line}"
             else:
                 current_body += line
 

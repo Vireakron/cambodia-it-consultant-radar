@@ -167,7 +167,7 @@ def send_telegram(bot_token, chat_id, jobs):
 
     # Chunk messages if list is long to stay well under Telegram's 4096 character limit
     MAX_MESSAGE_LENGTH = 3800
-    header = f"🔔 *BongThom Opportunities ({len(jobs)} new)*\n\n"
+    header = f"🔔 *Cambodia Project Opportunities ({len(jobs)} new)*\n\n"
     current_body = header
     messages = []
 
@@ -183,7 +183,7 @@ def send_telegram(bot_token, chat_id, jobs):
 
         if len(current_body) + len(line) > MAX_MESSAGE_LENGTH:
             messages.append(current_body.strip())
-            current_body = f"🔔 *BongThom Opportunities (Continued)*\n\n{line}"
+            current_body = f"🔔 *Cambodia Project Opportunities (Continued)*\n\n{line}"
         else:
             current_body += line
 
@@ -202,13 +202,24 @@ def send_telegram(bot_token, chat_id, jobs):
 
     print(f"Telegram notification dispatched successfully ({len(messages)} message(s)).")
 
+def fetch_all_listings():
+    """
+    Collects opportunity and project listings from Cambodian portals.
+    Currently aggregates BongThom, with extensible architecture for adding
+    additional Cambodian procurement, government, and NGO project sources.
+    """
+    all_listings = []
+    bongthom_items = fetch_bongthom_listings()
+    all_listings.extend(bongthom_items)
+    return all_listings
+
 def main():
     token = os.getenv("TELEGRAM_BOT_TOKEN")
     chat_id = os.getenv("TELEGRAM_CHAT_ID")
 
     conn = init_db()
     print("Fetching listings...")
-    listings = fetch_bongthom_listings()
+    listings = fetch_all_listings()
     print(f"Total listings fetched: {len(listings)}")
     
     new_jobs = filter_new_matches(listings, conn)
