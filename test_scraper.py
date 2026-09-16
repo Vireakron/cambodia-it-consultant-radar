@@ -1,0 +1,133 @@
+import unittest
+import sqlite3
+import os
+import tempfile
+from xml.etree import ElementTree as ET
+import scraper
+
+class TestBongThomScraper(unittest.TestCase):
+
+    def setUp(self):
+        self.temp_db = tempfile.NamedTemporaryFile(delete=False, suffix=".db")
+        self.temp_db.close()
+        self.conn = scraper.init_db(self.temp_db.name)
+
+    def tearDown(self):
+        self.conn.close()
+        if os.path.exists(self.temp_db.name):
+            os.remove(self.temp_db.name)
+
+    def test_init_db(self):
+        cursor = self.conn.cursor()
+        cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='seen_jobs'")
+        self.assertIsNotNone(cursor.fetchone())
+
+    def test_keyword_matching_precision(self):
+        # Positive matches
+        self.assertTrue(scraper.is_matching_keyword("IT Specialist"))
+        self.assertTrue(scraper.is_matching_keyword("Senior IT Officer"))
+        self.assertTrue(scraper.is_matching_keyword("Fullstack Developer"))
+        self.assertTrue(scraper.is_matching_keyword("Software Engineer"))
+        self.assertTrue(scraper.is_matching_keyword("System Analyst"))
+        self.assertTrue(scraper.is_matching_keyword("National Consultant to Develop Business Directory"))
+        self.assertTrue(scraper.is_matching_keyword("Invitation for Bid for Financial Management"))
+        self.assertTrue(scraper.is_matching_keyword("Request for Quotation for Supplies"))
+        self.assertTrue(scraper.is_matching_keyword("RFP: Telecommunications Consulting"))
+
+        # Negative matches - ensure no false positives from substring "it"
+        self.assertFalse(scraper.is_matching_keyword("Credit Officer"))
+        self.assertFalse(scraper.is_matching_keyword("Community Development Specialist"))
+        self.assertFalse(scraper.is_matching_keyword("Hospitality Waiter"))
+        self.assertFalse(scraper.is_matching_keyword("Recruitment Administrator"))
+        self.assertFalse(scraper.is_matching_keyword("Security Guard"))
+        self.assertFalse(scraper.is_matching_keyword("Primary School Teacher"))
+
+    def test_filter_new_matches_and_deduplication(self):
+        test_listings = [
+            {"title": "Senior IT Officer", "url": "https://www.bongthom.com/job_detail/it_1.html"},
+            {"title": "Credit Officer", "url": "https://www.bongthom.com/job_detail/credit_2.html"},
+            {"title": "Fullstack Developer", "url": "https://www.bongthom.com/job_detail/dev_3.html"},
+        ]
+
+        # First run: should match 2 jobs (IT Officer, Fullstack Developer)
+        new_jobs = scraper.filter_new_matches(test_listings, self.conn)
+        self.assertEqual(len(new_jobs), 2)
+        urls = [j["url"] for j in new_jobs]
+        self.assertIn("https://www.bongthom.com/job_detail/it_1.html", urls)
+        self.assertIn("https://www.bongthom.com/job_detail/dev_3.html", urls)
+
+        # Second run with same listings: should return 0 (already seen)
+        second_run_jobs = scraper.filter_new_matches(test_listings, self.conn)
+        self.assertEqual(len(second_run_jobs), 0)
+
+        # New job added
+        updated_listings = test_listings + [
+            {"title": "RFP Specialist", "url": "https://www.bongthom.com/job_detail/rfp_4.html"}
+        ]
+        third_run_jobs = scraper.filter_new_matches(updated_listings, self.conn)
+        self.assertEqual(len(third_run_jobs), 1)
+        self.assertEqual(third_run_jobs[0]["title"], "RFP Specialist")
+
+    def test_send_telegram_missing_token_or_jobs(self):
+        # Should return gracefully without errors
+        scraper.send_telegram(None, "12345", [{"title": "Job", "url": "http://example.com"}])
+        scraper.send_telegram("token", None, [{"title": "Job", "url": "http://example.com"}])
+        scraper.send_telegram("token", "12345", [])
+
+    def test_rss_xml_parsing(self):
+        sample_rss = """<?xml version="1.0" encoding="UTF-8" ?>
+        <rss version="2.0">
+            <channel>
+                <item>
+                    <title>IT Officer</title>
+                    <link>https://www.bongthom.com/job_detail/it_officer_1.html</link>
+                </item>
+                <item>
+                    <title>Software Architect</title>
+                    <link>https://www.bongthom.com/job_detail/software_architect_2.html</link>
+                </item>
+            </channel>
+        </rss>
+        """
+        root = ET.fromstring(sample_rss)
+        items = []
+        for item in root.findall(".//item"):
+            title = item.find("title").text.strip()
+            link = item.find("link").text.strip()
+            items.append({"title": title, "url": link})
+
+        self.assertEqual(len(items), 2)
+        new_jobs = scraper.filter_new_matches(items, self.conn)
+        self.assertEqual(len(new_jobs), 2)
+
+    def test_telegram_message_chunking(self):
+        jobs = [{"title": f"Job Title [Test] *Number* _{i}", "url": f"https://www.bongthom.com/job_{i}"} for i in range(100)]
+        MAX_MESSAGE_LENGTH = 3800
+        header = f"🔔 *BongThom Opportunities ({len(jobs)} new)*\n\n"
+        current_body = header
+        messages = []
+
+        for j in jobs:
+            clean_title = (
+                j["title"]
+                .replace("[", "\\[")
+                .replace("]", "\\]")
+                .replace("*", "\\*")
+                .replace("_", "\\_")
+            )
+            line = f"• [{clean_title}]({j['url']})\n"
+            if len(current_body) + len(line) > MAX_MESSAGE_LENGTH:
+                messages.append(current_body.strip())
+                current_body = f"🔔 *BongThom Opportunities (Continued)*\n\n{line}"
+            else:
+                current_body += line
+
+        if current_body.strip():
+            messages.append(current_body.strip())
+
+        self.assertGreater(len(messages), 1)
+        for msg in messages:
+            self.assertLessEqual(len(msg), MAX_MESSAGE_LENGTH)
+
+if __name__ == "__main__":
+    unittest.main()
