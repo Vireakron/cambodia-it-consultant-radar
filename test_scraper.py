@@ -157,5 +157,20 @@ class TestCambodiaProjectScraper(unittest.TestCase):
             if os.path.exists(temp_file.name):
                 os.remove(temp_file.name)
 
+    def test_portal_source_tracking(self):
+        sample_portal_jobs = [
+            {"title": "Senior IT Officer", "url": "https://bongthom.com/1", "source": "BongThom"},
+            {"title": "ICT Consultant", "url": "https://reliefweb.int/2", "source": "ReliefWeb"},
+            {"title": "Web Portal RFP", "url": "https://ccc-cambodia.org/3", "source": "CCC Cambodia"},
+            {"title": "Frontend Developer", "url": "https://jobnet.com.kh/4", "source": "JobNet"},
+        ]
+        matches = scraper.filter_new_matches(sample_portal_jobs, self.conn)
+        self.assertEqual(len(matches), 4)
+        sources = [m["source"] for m in matches]
+        self.assertIn("BongThom", sources)
+        self.assertIn("ReliefWeb", sources)
+        self.assertIn("CCC Cambodia", sources)
+        self.assertIn("JobNet", sources)
+
 if __name__ == "__main__":
     unittest.main()

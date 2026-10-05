@@ -7,7 +7,11 @@ An automated Python scraper that monitors Cambodian project requirements, procur
 ## 🌟 Key Features
 
 - **Automated Daily Monitoring**: Runs automatically every morning at 08:00 AM ICT (01:00 UTC) using GitHub Actions, or manually via `workflow_dispatch`.
-- **Extensible Multi-Portal Architecture**: Designed to aggregate project requirements across Cambodia. Currently integrates BongThom (with multi-strategy RSS feed, JSON API, and HTML fallback) and easily extensible for additional Cambodian procurement portals.
+- **Integrated Multi-Portal Aggregator**: Automatically aggregates and scrapes IT opportunities and consultancies across 4 major Cambodian portals:
+  - 🇰🇭 **BongThom** (`bongthom.com`) - General, corporate, and NGO postings (RSS XML + HTML + JSON API).
+  - 🇺🇳 **ReliefWeb Cambodia** (`reliefweb.int`) - Official UN & international NGO consultancies, tenders, and TORs.
+  - 🤝 **CCC Cambodia** (`ccc-cambodia.org`) - Cooperation Committee for Cambodia civil society RFPs, consultancies, and grants.
+  - 💼 **JobNet Cambodia** (`jobnet.com.kh`) - Corporate IT, software engineering, and web development vacancies.
 - **Smart IT & Consultancy Filtering**:
   - Focuses strictly on the **IT Field**, **Freelancer / Website Projects**, and **ICT / ITC / Digital Consultants**.
   - Employs regex word-boundary matching for short acronyms (`\bit\b`, `\bict\b`, `\bitc\b`) so terms like "IT" do not produce false positives on unrelated words like "Credit", "Community", or "Position".

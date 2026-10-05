@@ -103,7 +103,7 @@ def fetch_bongthom_listings():
                             title = title_el.get_text(strip=True)
                             href = link_el.get_text(strip=True)
                             if title and href:
-                                items.append({"title": title, "url": href})
+                                items.append({"title": title, "url": href, "source": "BongThom"})
                     if items:
                         parsed = True
                 except Exception:
@@ -119,9 +119,9 @@ def fetch_bongthom_listings():
                         title = (title_el.text or "").strip()
                         href = (link_el.text or "").strip()
                         if title and href:
-                            items.append({"title": title, "url": href})
+                            items.append({"title": title, "url": href, "source": "BongThom"})
     except Exception as e:
-        print(f"Warning: RSS feed fetch failed: {e}")
+        print(f"Warning: BongThom RSS feed fetch failed: {e}")
 
     # Strategy 2: Direct HTML scraping of job_list.html
     if not items and BeautifulSoup is not None:
@@ -139,9 +139,9 @@ def fetch_bongthom_listings():
                     continue
 
                 full_url = href if href.startswith("http") else f"https://www.bongthom.com{href}"
-                items.append({"title": title, "url": full_url})
+                items.append({"title": title, "url": full_url, "source": "BongThom"})
         except Exception as e:
-            print(f"Warning: HTML scraping failed: {e}")
+            print(f"Warning: BongThom HTML scraping failed: {e}")
 
     # Strategy 3: JSON API endpoint
     if not items:
@@ -156,11 +156,100 @@ def fetch_bongthom_listings():
                     if title and job_id:
                         items.append({
                             "title": title.strip(),
-                            "url": f"https://www.bongthom.com/job_detail/view_detail_{job_id}.html"
+                            "url": f"https://www.bongthom.com/job_detail/view_detail_{job_id}.html",
+                            "source": "BongThom"
                         })
         except Exception as e:
-            print(f"Warning: JSON API fetch failed: {e}")
+            print(f"Warning: BongThom JSON API fetch failed: {e}")
 
+    return items
+
+def fetch_reliefweb_listings():
+    """
+    Fetches UN and international NGO consultancies, tenders, and job postings in Cambodia from ReliefWeb.
+    """
+    if requests is None:
+        return []
+    items = []
+    try:
+        url = "https://reliefweb.int/jobs/rss.xml?search=Cambodia"
+        resp = requests.get(url, headers=HEADERS, timeout=15)
+        if resp.status_code == 200:
+            root = ET.fromstring(resp.content)
+            for it in root.findall(".//item"):
+                t_el = it.find("title")
+                l_el = it.find("link")
+                if t_el is not None and l_el is not None:
+                    t = (t_el.text or "").strip()
+                    l = (l_el.text or "").strip()
+                    if t and l:
+                        items.append({"title": t, "url": l, "source": "ReliefWeb"})
+    except Exception as e:
+        print(f"Warning: ReliefWeb fetch failed: {e}")
+    return items
+
+def fetch_ccc_listings():
+    """
+    Fetches civil society and NGO job announcements, grants, and RFPs from CCC Cambodia.
+    """
+    if requests is None:
+        return []
+    items = []
+    urls = [
+        "https://www.ccc-cambodia.org/en/announcements/jobs",
+        "https://www.ccc-cambodia.org/en/announcements/funding-opportunities"
+    ]
+    for url in urls:
+        try:
+            resp = requests.get(url, headers=HEADERS, timeout=15)
+            if resp.status_code == 200:
+                matches = re.findall(
+                    r'<a[^>]+href=[\"\'](/en/announcements/[^\"\']+)[\"\'][^>]*>(.*?)</a>',
+                    resp.text,
+                    re.DOTALL
+                )
+                for h, t in matches:
+                    clean = re.sub(r'<[^>]+>', '', t).strip()
+                    if clean and len(clean) > 3 and clean not in ['Job Annoucement', 'Grant Information']:
+                        title = clean.split('NGO :')[0].split('Date Post :')[0].strip()
+                        full_url = f"https://www.ccc-cambodia.org{h}"
+                        if not any(it["url"] == full_url for it in items):
+                            items.append({"title": title, "url": full_url, "source": "CCC Cambodia"})
+        except Exception as e:
+            print(f"Warning: CCC Cambodia fetch failed ({url}): {e}")
+    return items
+
+def fetch_jobnet_listings():
+    """
+    Fetches corporate IT, software developer, and tech engineering listings from JobNet Cambodia.
+    """
+    if requests is None:
+        return []
+    items = []
+    urls = [
+        "https://www.jobnet.com.kh/jobs-in-information-technology",
+        "https://www.jobnet.com.kh/jobs?category=information-technology"
+    ]
+    for url in urls:
+        try:
+            resp = requests.get(url, headers=HEADERS, timeout=15)
+            if resp.status_code == 200:
+                matches = re.findall(
+                    r'<a[^>]+href=[\"\'](/job/[^\"\']+)[\"\'][^>]*>(.*?)</a>',
+                    resp.text,
+                    re.DOTALL
+                )
+                for href, html in matches:
+                    clean = re.sub(r'<[^>]+>', '', html).strip()
+                    lines = [l.strip() for l in clean.splitlines() if l.strip()]
+                    if lines:
+                        title = lines[0]
+                        if len(title) > 3 and title.lower() not in ['view', 'apply', 'more'] and not title.startswith('('):
+                            full_url = f"https://www.jobnet.com.kh{href}"
+                            if not any(it["url"] == full_url for it in items):
+                                items.append({"title": title, "url": full_url, "source": "JobNet"})
+        except Exception as e:
+            print(f"Warning: JobNet Cambodia fetch failed ({url}): {e}")
     return items
 
 import argparse
@@ -261,7 +350,9 @@ def print_terminal_results(jobs, title="MATCHING OPPORTUNITIES", empty_message=N
             kw_str = ", ".join(keywords) if keywords else "n/a"
             status_tag = f" [{job['status']}]" if "status" in job else ""
 
+            source = job.get("source", "BongThom")
             print(f" [{idx:02d}] {title_text}{status_tag}")
+            print(f"      🌐 Portal:   {source}")
             print(f"      🏷️  Keywords: {kw_str}")
             print(f"      🔗 Link:     {url}")
             if idx < len(jobs):
@@ -283,7 +374,8 @@ def save_matches_to_file(jobs, filepath="matches.txt", title="MATCHING OPPORTUNI
         f.write(f"Report: {title}\n")
         f.write(f"Generated at: {timestamp}\n")
         f.write(f"Total Matches: {len(jobs)}\n")
-        f.write(f"Keyword Filters: {', '.join(KEYWORDS)}\n")
+        f.write(f"Portals: BongThom, ReliefWeb Cambodia, CCC Cambodia, JobNet Cambodia\n")
+        f.write(f"Filter Focus: IT Field, Freelance Web Projects, ICT/ITC Consultants\n")
         f.write(f"{separator}\n\n")
 
         if not jobs:
@@ -292,11 +384,13 @@ def save_matches_to_file(jobs, filepath="matches.txt", title="MATCHING OPPORTUNI
             for idx, job in enumerate(jobs, start=1):
                 title_text = job.get("title", "Untitled")
                 url = job.get("url", "No URL")
+                source = job.get("source", "BongThom")
                 keywords = job.get("matched_keywords") or get_matched_keywords(title_text)
                 kw_str = ", ".join(keywords) if keywords else "n/a"
                 status_tag = f" [{job['status']}]" if "status" in job else ""
 
                 f.write(f"[{idx:02d}] {title_text}{status_tag}\n")
+                f.write(f"     Portal:   {source}\n")
                 f.write(f"     Keywords: {kw_str}\n")
                 f.write(f"     Link:     {url}\n\n")
 
@@ -316,11 +410,12 @@ def send_telegram(bot_token, chat_id, jobs):
 
     # Chunk messages if list is long to stay well under Telegram's 4096 character limit
     MAX_MESSAGE_LENGTH = 3800
-    header = f"🔔 *Cambodia Project Opportunities ({len(jobs)} new)*\n\n"
+    header = f"🔔 *Cambodia IT & Project Opportunities ({len(jobs)} new)*\n\n"
     current_body = header
     messages = []
 
     for j in jobs:
+        source = j.get("source", "BongThom")
         clean_title = (
             j["title"]
             .replace("[", "\\[")
@@ -328,11 +423,11 @@ def send_telegram(bot_token, chat_id, jobs):
             .replace("*", "\\*")
             .replace("_", "\\_")
         )
-        line = f"• [{clean_title}]({j['url']})\n"
+        line = f"• *[{source}]* [{clean_title}]({j['url']})\n"
 
         if len(current_body) + len(line) > MAX_MESSAGE_LENGTH:
             messages.append(current_body.strip())
-            current_body = f"🔔 *Cambodia Project Opportunities (Continued)*\n\n{line}"
+            current_body = f"🔔 *Cambodia IT & Project Opportunities (Continued)*\n\n{line}"
         else:
             current_body += line
 
@@ -353,13 +448,42 @@ def send_telegram(bot_token, chat_id, jobs):
 
 def fetch_all_listings():
     """
-    Collects opportunity and project listings from Cambodian portals.
-    Currently aggregates BongThom, with extensible architecture for adding
-    additional Cambodian procurement, government, and NGO project sources.
+    Collects opportunity and project listings from multiple Cambodian portals:
+    - BongThom (General, NGO, and corporate listings)
+    - ReliefWeb Cambodia (UN & international NGO consultancies and tenders)
+    - CCC Cambodia (Civil society, NGO announcements, and RFPs)
+    - JobNet Cambodia (Corporate IT and software development positions)
     """
     all_listings = []
+
+    print("  [1/4] Fetching BongThom listings...")
     bongthom_items = fetch_bongthom_listings()
+    for it in bongthom_items:
+        it.setdefault("source", "BongThom")
     all_listings.extend(bongthom_items)
+    print(f"        ✓ {len(bongthom_items)} listings from BongThom")
+
+    print("  [2/4] Fetching ReliefWeb Cambodia consultancies & tenders...")
+    rw_items = fetch_reliefweb_listings()
+    for it in rw_items:
+        it.setdefault("source", "ReliefWeb")
+    all_listings.extend(rw_items)
+    print(f"        ✓ {len(rw_items)} listings from ReliefWeb")
+
+    print("  [3/4] Fetching CCC Cambodia announcements & RFPs...")
+    ccc_items = fetch_ccc_listings()
+    for it in ccc_items:
+        it.setdefault("source", "CCC Cambodia")
+    all_listings.extend(ccc_items)
+    print(f"        ✓ {len(ccc_items)} listings from CCC Cambodia")
+
+    print("  [4/4] Fetching JobNet Cambodia IT & engineering listings...")
+    jobnet_items = fetch_jobnet_listings()
+    for it in jobnet_items:
+        it.setdefault("source", "JobNet")
+    all_listings.extend(jobnet_items)
+    print(f"        ✓ {len(jobnet_items)} listings from JobNet Cambodia")
+
     return all_listings
 
 def main():
