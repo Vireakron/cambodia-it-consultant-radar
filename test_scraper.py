@@ -129,5 +129,26 @@ class TestCambodiaProjectScraper(unittest.TestCase):
         for msg in messages:
             self.assertLessEqual(len(msg), MAX_MESSAGE_LENGTH)
 
+    def test_save_matches_to_file(self):
+        sample_jobs = [
+            {"title": "Senior IT Specialist", "url": "https://example.com/job1", "matched_keywords": ["it"]},
+            {"title": "RFP Procurement Consultant", "url": "https://example.com/job2", "matched_keywords": ["rfp", "consultant"]},
+        ]
+        temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=".txt")
+        temp_file.close()
+
+        try:
+            scraper.save_matches_to_file(sample_jobs, filepath=temp_file.name, title="TEST MATCHES")
+            with open(temp_file.name, "r", encoding="utf-8") as f:
+                content = f.read()
+
+            self.assertIn("Senior IT Specialist", content)
+            self.assertIn("https://example.com/job1", content)
+            self.assertIn("RFP Procurement Consultant", content)
+            self.assertIn("Total Matches: 2", content)
+        finally:
+            if os.path.exists(temp_file.name):
+                os.remove(temp_file.name)
+
 if __name__ == "__main__":
     unittest.main()

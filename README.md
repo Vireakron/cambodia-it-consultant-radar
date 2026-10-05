@@ -69,8 +69,22 @@ export TELEGRAM_CHAT_ID="your_chat_id_here"
 ### 5. Run the Scraper
 
 ```bash
-python scraper.py
+# Run and print new matches to the terminal (automatically saves to matches.txt)
+python3 scraper.py
+
+# Display all active matching listings in terminal and save all to matches.txt
+python3 scraper.py --all
+
+# Save matches to a custom text file name
+python3 scraper.py --all -o today_bids.txt
+
+# Dry-run: preview matches without saving to jobs.db or alerting Telegram
+python3 scraper.py --dry-run
 ```
+
+> **Automatic File Export**: Matching results are automatically saved to [`matches.txt`](matches.txt) with timestamps, titles, keywords, and links.
+>
+> **Note on Database**: This project uses **SQLite** ([`jobs.db`](jobs.db)) built directly into Python. You do **not** need to install or run a MySQL server or configure any database credentials.
 
 ---
 

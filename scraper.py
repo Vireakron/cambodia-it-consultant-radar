@@ -1,6 +1,7 @@
 import os
 import re
 import sqlite3
+from datetime import datetime
 from xml.etree import ElementTree as ET
 
 try:
@@ -125,25 +126,34 @@ def fetch_bongthom_listings():
 
     return items
 
-def is_matching_keyword(title, keywords=KEYWORDS):
+import argparse
+
+def get_matched_keywords(title, keywords=KEYWORDS):
     """
-    Checks if a job title matches any keyword.
+    Returns all keywords that match the given job title.
     Uses regex word boundary for short abbreviations (<= 2 chars like 'it')
     to avoid false positives on words like 'Credit', 'Community', 'Position'.
     Uses substring matching for other terms.
     """
     title_lower = title.lower()
+    matched = []
     for kw in keywords:
         kw_lower = kw.lower()
         if len(kw_lower) <= 2:
             if re.search(rf"\b{re.escape(kw_lower)}\b", title_lower):
-                return True
+                matched.append(kw)
         else:
             if kw_lower in title_lower:
-                return True
-    return False
+                matched.append(kw)
+    return matched
 
-def filter_new_matches(listings, conn):
+def is_matching_keyword(title, keywords=KEYWORDS):
+    """
+    Checks if a job title matches any keyword.
+    """
+    return bool(get_matched_keywords(title, keywords))
+
+def filter_new_matches(listings, conn, dry_run=False):
     new_matches = []
     cursor = conn.cursor()
 
@@ -151,11 +161,81 @@ def filter_new_matches(listings, conn):
         if is_matching_keyword(job["title"]):
             cursor.execute("SELECT 1 FROM seen_jobs WHERE url = ?", (job["url"],))
             if not cursor.fetchone():
-                cursor.execute("INSERT INTO seen_jobs VALUES (?)", (job["url"],))
-                new_matches.append(job)
+                if not dry_run:
+                    cursor.execute("INSERT INTO seen_jobs VALUES (?)", (job["url"],))
+                job_copy = dict(job)
+                job_copy["matched_keywords"] = get_matched_keywords(job["title"])
+                new_matches.append(job_copy)
 
-    conn.commit()
+    if not dry_run:
+        conn.commit()
     return new_matches
+
+def print_terminal_results(jobs, title="MATCHING OPPORTUNITIES", empty_message=None):
+    separator = "=" * 80
+    sub_sep = "-" * 80
+
+    print(f"\n{separator}")
+    print(f"📋 {title} ({len(jobs)})")
+    print(f"{sub_sep}")
+
+    if not jobs:
+        if empty_message:
+            print(f"  {empty_message}")
+        else:
+            print("  No listings to display.")
+    else:
+        for idx, job in enumerate(jobs, start=1):
+            title_text = job.get("title", "Untitled")
+            url = job.get("url", "No URL")
+            keywords = job.get("matched_keywords") or get_matched_keywords(title_text)
+            kw_str = ", ".join(keywords) if keywords else "n/a"
+            status_tag = f" [{job['status']}]" if "status" in job else ""
+
+            print(f" [{idx:02d}] {title_text}{status_tag}")
+            print(f"      🏷️  Keywords: {kw_str}")
+            print(f"      🔗 Link:     {url}")
+            if idx < len(jobs):
+                print()
+
+    print(f"{separator}\n")
+
+def save_matches_to_file(jobs, filepath="matches.txt", title="MATCHING OPPORTUNITIES"):
+    """
+    Saves the matched projects to a formatted text file.
+    """
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    separator = "=" * 80
+    sub_sep = "-" * 80
+
+    with open(filepath, "w", encoding="utf-8") as f:
+        f.write(f"{separator}\n")
+        f.write("CAMBODIA PROJECT & REQUIREMENT SCRAPER\n")
+        f.write(f"Report: {title}\n")
+        f.write(f"Generated at: {timestamp}\n")
+        f.write(f"Total Matches: {len(jobs)}\n")
+        f.write(f"Keyword Filters: {', '.join(KEYWORDS)}\n")
+        f.write(f"{separator}\n\n")
+
+        if not jobs:
+            f.write("No matching opportunities found.\n")
+        else:
+            for idx, job in enumerate(jobs, start=1):
+                title_text = job.get("title", "Untitled")
+                url = job.get("url", "No URL")
+                keywords = job.get("matched_keywords") or get_matched_keywords(title_text)
+                kw_str = ", ".join(keywords) if keywords else "n/a"
+                status_tag = f" [{job['status']}]" if "status" in job else ""
+
+                f.write(f"[{idx:02d}] {title_text}{status_tag}\n")
+                f.write(f"     Keywords: {kw_str}\n")
+                f.write(f"     Link:     {url}\n\n")
+
+        f.write(f"{sub_sep}\n")
+        f.write(f"End of Report ({len(jobs)} items)\n")
+        f.write(f"{separator}\n")
+
+    print(f"📄 Created text file of matched results: '{filepath}' ({len(jobs)} match(es))\n")
 
 def send_telegram(bot_token, chat_id, jobs):
     if not jobs or not bot_token or not chat_id:
@@ -214,19 +294,117 @@ def fetch_all_listings():
     return all_listings
 
 def main():
+    parser = argparse.ArgumentParser(
+        description="Cambodia Project & Requirement Scraper - Monitor procurement, bids, and consultancies."
+    )
+    parser.add_argument(
+        "--all",
+        action="store_true",
+        help="Display all active matching opportunities in terminal (including previously seen)."
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Preview results in terminal without saving to jobs.db or sending Telegram alerts."
+    )
+    parser.add_argument(
+        "--output",
+        "-o",
+        type=str,
+        default="matches.txt",
+        help="Path of text file to save matching results (default: matches.txt)."
+    )
+    parser.add_argument(
+        "--no-file",
+        action="store_true",
+        help="Skip creating the result text file."
+    )
+    args = parser.parse_args()
+
     token = os.getenv("TELEGRAM_BOT_TOKEN")
     chat_id = os.getenv("TELEGRAM_CHAT_ID")
 
-    conn = init_db()
-    print("Fetching listings...")
-    listings = fetch_all_listings()
-    print(f"Total listings fetched: {len(listings)}")
-    
-    new_jobs = filter_new_matches(listings, conn)
-    print(f"New matching jobs: {len(new_jobs)}")
+    print("\n" + "=" * 80)
+    print("🇰🇭  CAMBODIA PROJECT & REQUIREMENT SCRAPER")
+    print("=" * 80)
+    print("🌐 Fetching listings from Cambodian portals...")
 
-    send_telegram(token, chat_id, new_jobs)
+    conn = init_db()
+    listings = fetch_all_listings()
+    print(f"✓ Total listings scanned: {len(listings)}")
+    print(f"✓ Active keyword filters: {', '.join(KEYWORDS)}")
+
+    cursor = conn.cursor()
+
+    if args.all:
+        # Show all matches currently active, marking whether they are NEW or previously SEEN
+        all_matches = []
+        for job in listings:
+            if is_matching_keyword(job["title"]):
+                cursor.execute("SELECT 1 FROM seen_jobs WHERE url = ?", (job["url"],))
+                is_seen = cursor.fetchone() is not None
+                job_entry = dict(job)
+                job_entry["matched_keywords"] = get_matched_keywords(job["title"])
+                job_entry["status"] = "SEEN" if is_seen else "NEW ✨"
+                all_matches.append(job_entry)
+
+        print_terminal_results(
+            all_matches,
+            title="ALL ACTIVE MATCHING OPPORTUNITIES",
+            empty_message="No opportunities matched current keyword criteria."
+        )
+
+        if not args.no_file and all_matches:
+            save_matches_to_file(
+                all_matches,
+                filepath=args.output,
+                title="ALL ACTIVE MATCHING OPPORTUNITIES"
+            )
+
+        if not args.dry_run:
+            new_jobs = [j for j in all_matches if "NEW" in j.get("status", "")]
+            if new_jobs:
+                for j in new_jobs:
+                    cursor.execute("INSERT OR IGNORE INTO seen_jobs VALUES (?)", (j["url"],))
+                conn.commit()
+                send_telegram(token, chat_id, new_jobs)
+            else:
+                if not token or not chat_id:
+                    print("ℹ️  Telegram alerts: Skipped (missing TELEGRAM_BOT_TOKEN/CHAT_ID or 0 new jobs).")
+    else:
+        new_jobs = filter_new_matches(listings, conn, dry_run=args.dry_run)
+
+        empty_msg = (
+            "No new matching listings since last run.\n"
+            "  ℹ️  Seen URLs are recorded in 'jobs.db' to avoid duplicate alerts.\n"
+            "  💡 Tip: Run with `python scraper.py --all` to view all active matches,\n"
+            "          or delete 'jobs.db' (`rm jobs.db`) to reset history."
+        )
+
+        header_title = "NEW MATCHING OPPORTUNITIES"
+        if args.dry_run:
+            header_title += " [DRY RUN - DB NOT MODIFIED]"
+
+        print_terminal_results(
+            new_jobs,
+            title=header_title,
+            empty_message=empty_msg
+        )
+
+        if not args.no_file and new_jobs:
+            save_matches_to_file(
+                new_jobs,
+                filepath=args.output,
+                title=header_title
+            )
+
+        if not args.dry_run:
+            send_telegram(token, chat_id, new_jobs)
+        else:
+            print("ℹ️  [Dry Run Mode] Telegram alerts and jobs.db updates skipped.")
+
     conn.close()
 
 if __name__ == "__main__":
     main()
+
