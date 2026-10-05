@@ -22,9 +22,46 @@ HEADERS = {
     )
 }
 
+# Target filter categories displayed in summary reports
 KEYWORDS = [
-    "rfp", "bid", "quotation", "consultant",
-    "developer", "software", "system", "analyst", "it"
+    "IT (Officer, Specialist, Support, Infrastructure)",
+    "Software & Web Developer",
+    "Freelancer & Website Projects",
+    "ICT / ITC / Digital Consultant",
+    "IT Equipment & Tech Bids/RFPs"
+]
+
+# Direct IT roles and software / web / freelance keywords
+IT_DIRECT_KEYWORDS = [
+    "developer", "programmer", "coder", "fullstack", "frontend", "backend",
+    "software", "devops", "cloud architect", "cloud engineer",
+    "web developer", "web designer", "website", "web portal", "webmaster", "wordpress",
+    "mobile app", "android", "flutter", "react native",
+    "data analyst", "data engineer", "data scientist", "database administrator", "database",
+    "cybersecurity", "information security", "network engineer", "sysadmin", "system administrator", "system analyst",
+    "freelance", "freelancer",
+    "computer laptop", "laptop", "desktop computer", "it equipment",
+    "ព័ត៌មានវិទ្យា"
+]
+
+# Short IT acronyms with strict word boundaries (\b...\b)
+IT_SHORT_ACRONYMS = ["it", "ict", "itc", "ios", "mis", "erp", "dba"]
+
+# Tech context indicators required when evaluating generic consultants or bids
+TECH_CONTEXT = [
+    "software", "website", "web", "system", "systems", "digital",
+    "digitalisation", "digitalization", "technology", "technical", "database", "cyber",
+    "network", "computer", "laptop", "tablet", "server", "telecom", "telecommunications", "automation"
+]
+
+CONSULTANT_KEYWORDS = ["consultant", "consultancy", "advisor", "specialist"]
+BID_KEYWORDS = ["bid", "bidding", "rfp", "tender", "quotation", "procurement"]
+
+# Obvious non-IT exclusions to eliminate false positives in generic bids or non-tech jobs
+NON_IT_EXCLUSIONS = [
+    "motorcycle", "truck", "vehicle", "pajero", "paper can", "daycare", "solar roof",
+    "tree nursery", "eye health", "ageing policy", "civil work", "gender equality",
+    "ecosystem", "occupational safety", "social inclusion", "cooling system"
 ]
 
 def init_db(db_path="jobs.db"):
@@ -128,30 +165,62 @@ def fetch_bongthom_listings():
 
 import argparse
 
-def get_matched_keywords(title, keywords=KEYWORDS):
+def get_matched_keywords(title, keywords=None):
     """
-    Returns all keywords that match the given job title.
-    Uses regex word boundary for short abbreviations (<= 2 chars like 'it')
-    to avoid false positives on words like 'Credit', 'Community', 'Position'.
-    Uses substring matching for other terms.
+    Evaluates whether a listing belongs to:
+    1. IT field (Officer, Specialist, Engineer, Developer, Support, Admin)
+    2. Freelancer of project website / web projects
+    3. ICT / ITC / Digital consultant
+    4. IT Equipment / Technology Bids and RFPs
+
+    Avoids false positives for generic non-tech bids and non-tech consultants.
     """
     title_lower = title.lower()
-    matched = []
-    for kw in keywords:
-        kw_lower = kw.lower()
-        if len(kw_lower) <= 2:
-            if re.search(rf"\b{re.escape(kw_lower)}\b", title_lower):
-                matched.append(kw)
-        else:
-            if kw_lower in title_lower:
-                matched.append(kw)
-    return matched
 
-def is_matching_keyword(title, keywords=KEYWORDS):
+    # 1. Reject listings containing explicit non-IT exclusions
+    if any(ex in title_lower for ex in NON_IT_EXCLUSIONS):
+        return []
+
+    matched = []
+
+    # 2. Direct IT roles / software / web / freelance keywords
+    for kw in IT_DIRECT_KEYWORDS:
+        if kw in title_lower:
+            matched.append(kw)
+
+    # 3. Short IT acronyms with strict word boundaries
+    for acr in IT_SHORT_ACRONYMS:
+        if re.search(rf"\b{re.escape(acr)}\b", title_lower):
+            matched.append(acr)
+
+    # 4. IT / ICT / ITC / Website Consultant
+    if any(ck in title_lower for ck in CONSULTANT_KEYWORDS):
+        for tc in TECH_CONTEXT:
+            if len(tc) <= 3:
+                if re.search(rf"\b{re.escape(tc)}\b", title_lower):
+                    matched.append(f"consultant ({tc})")
+            else:
+                if tc in title_lower:
+                    matched.append(f"consultant ({tc})")
+        for acr in ["it", "ict", "itc"]:
+            if re.search(rf"\b{re.escape(acr)}\b", title_lower) and f"consultant ({acr})" not in matched:
+                matched.append(f"consultant ({acr})")
+
+    # 5. IT Bids / RFPs / Procurement
+    if any(bk in title_lower for bk in BID_KEYWORDS):
+        for tc in ["it equipment", "computer", "laptop", "tablet", "server", "software", "website", "network", "digital"]:
+            if tc in title_lower:
+                matched.append(f"bid ({tc})")
+        if re.search(r"\bit\b", title_lower) and "bid (it)" not in matched:
+            matched.append("bid (it)")
+
+    return list(dict.fromkeys(matched))
+
+def is_matching_keyword(title, keywords=None):
     """
-    Checks if a job title matches any keyword.
+    Checks if a job title matches IT, freelance website, or ICT/ITC consultant criteria.
     """
-    return bool(get_matched_keywords(title, keywords))
+    return len(get_matched_keywords(title, keywords)) > 0
 
 def filter_new_matches(listings, conn, dry_run=False):
     new_matches = []

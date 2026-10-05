@@ -23,24 +23,31 @@ class TestCambodiaProjectScraper(unittest.TestCase):
         self.assertIsNotNone(cursor.fetchone())
 
     def test_keyword_matching_precision(self):
-        # Positive matches
+        # Positive matches: IT field, freelance website projects, and ICT/ITC consultants
         self.assertTrue(scraper.is_matching_keyword("IT Specialist"))
         self.assertTrue(scraper.is_matching_keyword("Senior IT Officer"))
         self.assertTrue(scraper.is_matching_keyword("Fullstack Developer"))
         self.assertTrue(scraper.is_matching_keyword("Software Engineer"))
         self.assertTrue(scraper.is_matching_keyword("System Analyst"))
-        self.assertTrue(scraper.is_matching_keyword("National Consultant to Develop Business Directory"))
-        self.assertTrue(scraper.is_matching_keyword("Invitation for Bid for Financial Management"))
-        self.assertTrue(scraper.is_matching_keyword("Request for Quotation for Supplies"))
-        self.assertTrue(scraper.is_matching_keyword("RFP: Telecommunications Consulting"))
+        self.assertTrue(scraper.is_matching_keyword("Freelance Web Developer"))
+        self.assertTrue(scraper.is_matching_keyword("Freelancer of Project Website"))
+        self.assertTrue(scraper.is_matching_keyword("National Consultant of ITC"))
+        self.assertTrue(scraper.is_matching_keyword("ICT and Digitalisation in Agriculture Consultant"))
+        self.assertTrue(scraper.is_matching_keyword("Invitation for Bids for the Supply, Installation, and Delivery of IT Equipment"))
+        self.assertTrue(scraper.is_matching_keyword("Invitation for Bid of Computer Desktop, Laptop, Tablet"))
 
-        # Negative matches - ensure no false positives from substring "it"
+        # Negative matches: Non-IT jobs, generic non-IT bids, non-IT consultants
         self.assertFalse(scraper.is_matching_keyword("Credit Officer"))
         self.assertFalse(scraper.is_matching_keyword("Community Development Specialist"))
         self.assertFalse(scraper.is_matching_keyword("Hospitality Waiter"))
         self.assertFalse(scraper.is_matching_keyword("Recruitment Administrator"))
         self.assertFalse(scraper.is_matching_keyword("Security Guard"))
         self.assertFalse(scraper.is_matching_keyword("Primary School Teacher"))
+        self.assertFalse(scraper.is_matching_keyword("Invitation to Bidding for Supply of Motorcycles"))
+        self.assertFalse(scraper.is_matching_keyword("Invitation To Bid for Purchasing Vehicle Mitsubishi Pajero 2008"))
+        self.assertFalse(scraper.is_matching_keyword("Consultant for Gender Equality, Diversity and Social Inclusion Assessment"))
+        self.assertFalse(scraper.is_matching_keyword("National Consultant for Identification, Design and Preparation of BoQs for Establishment of Tree Nursery Specialist"))
+        self.assertFalse(scraper.is_matching_keyword("Entrepreneurship Ecosystem Specialist"))
 
     def test_filter_new_matches_and_deduplication(self):
         test_listings = [
@@ -62,11 +69,11 @@ class TestCambodiaProjectScraper(unittest.TestCase):
 
         # New job added
         updated_listings = test_listings + [
-            {"title": "RFP Specialist", "url": "https://www.bongthom.com/job_detail/rfp_4.html"}
+            {"title": "IT RFP Specialist", "url": "https://www.bongthom.com/job_detail/rfp_4.html"}
         ]
         third_run_jobs = scraper.filter_new_matches(updated_listings, self.conn)
         self.assertEqual(len(third_run_jobs), 1)
-        self.assertEqual(third_run_jobs[0]["title"], "RFP Specialist")
+        self.assertEqual(third_run_jobs[0]["title"], "IT RFP Specialist")
 
     def test_send_telegram_missing_token_or_jobs(self):
         # Should return gracefully without errors

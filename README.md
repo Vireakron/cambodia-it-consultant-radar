@@ -8,9 +8,10 @@ An automated Python scraper that monitors Cambodian project requirements, procur
 
 - **Automated Daily Monitoring**: Runs automatically every morning at 08:00 AM ICT (01:00 UTC) using GitHub Actions, or manually via `workflow_dispatch`.
 - **Extensible Multi-Portal Architecture**: Designed to aggregate project requirements across Cambodia. Currently integrates BongThom (with multi-strategy RSS feed, JSON API, and HTML fallback) and easily extensible for additional Cambodian procurement portals.
-- **Smart Keyword Filtering**:
-  - Employs regex word-boundary matching for short acronyms (`\bit\b`) so terms like "IT" do not produce false positives on unrelated words like "Credit", "Community", or "Position".
-  - Flexible matching for project requirement keywords: `rfp`, `bid`, `quotation`, `consultant`, `developer`, `software`, `system`, `analyst`, and `it`.
+- **Smart IT & Consultancy Filtering**:
+  - Focuses strictly on the **IT Field**, **Freelancer / Website Projects**, and **ICT / ITC / Digital Consultants**.
+  - Employs regex word-boundary matching for short acronyms (`\bit\b`, `\bict\b`, `\bitc\b`) so terms like "IT" do not produce false positives on unrelated words like "Credit", "Community", or "Position".
+  - Automatically filters out non-IT bids (e.g. vehicles, motorcycles, daycare supplies) and non-IT consultancies (e.g. tree nurseries, eye health, gender equality).
 - **Duplicate Prevention**: Tracks seen project URLs in a lightweight SQLite database (`jobs.db`) committed automatically back to the repository after each run.
 - **Telegram Notifications**: Dispatches neatly formatted Markdown alerts with direct links, automatic message batching/chunking to adhere to Telegram's 4,096 character limit, and clean error handling.
 
