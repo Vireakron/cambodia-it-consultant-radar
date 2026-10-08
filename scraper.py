@@ -370,7 +370,7 @@ def save_matches_to_file(jobs, filepath="matches.txt", title="MATCHING OPPORTUNI
 
     with open(filepath, "w", encoding="utf-8") as f:
         f.write(f"{separator}\n")
-        f.write("CAMBODIA PROJECT & REQUIREMENT SCRAPER\n")
+        f.write("CAMBODIA IT CONSULTANT RADAR\n")
         f.write(f"Report: {title}\n")
         f.write(f"Generated at: {timestamp}\n")
         f.write(f"Total Matches: {len(jobs)}\n")
@@ -410,7 +410,7 @@ def send_telegram(bot_token, chat_id, jobs):
 
     # Chunk messages if list is long to stay well under Telegram's 4096 character limit
     MAX_MESSAGE_LENGTH = 3800
-    header = f"🔔 *Cambodia IT & Project Opportunities ({len(jobs)} new)*\n\n"
+    header = f"🔔 *Cambodia IT Consultant Radar ({len(jobs)} new)*\n\n"
     current_body = header
     messages = []
 
@@ -427,7 +427,7 @@ def send_telegram(bot_token, chat_id, jobs):
 
         if len(current_body) + len(line) > MAX_MESSAGE_LENGTH:
             messages.append(current_body.strip())
-            current_body = f"🔔 *Cambodia IT & Project Opportunities (Continued)*\n\n{line}"
+            current_body = f"🔔 *Cambodia IT Consultant Radar (Continued)*\n\n{line}"
         else:
             current_body += line
 
@@ -518,7 +518,7 @@ def main():
     chat_id = os.getenv("TELEGRAM_CHAT_ID")
 
     print("\n" + "=" * 80)
-    print("🇰🇭  CAMBODIA PROJECT & REQUIREMENT SCRAPER")
+    print("🇰🇭  CAMBODIA IT CONSULTANT RADAR")
     print("=" * 80)
     print("🌐 Fetching listings from Cambodian portals...")
 

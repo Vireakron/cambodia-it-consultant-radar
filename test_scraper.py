@@ -5,7 +5,7 @@ import tempfile
 from xml.etree import ElementTree as ET
 import scraper
 
-class TestCambodiaProjectScraper(unittest.TestCase):
+class TestCambodiaITConsultantRadar(unittest.TestCase):
 
     def setUp(self):
         self.temp_db = tempfile.NamedTemporaryFile(delete=False, suffix=".db")

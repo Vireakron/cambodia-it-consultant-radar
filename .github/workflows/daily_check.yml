@@ -1,4 +1,4 @@
-name: Daily Cambodia Project Alerts
+name: Daily Cambodia IT Consultant Alerts
 
 on:
   schedule:
@@ -24,7 +24,7 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Run Cambodia Project Scraper
+      - name: Run Cambodia IT Consultant Radar
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

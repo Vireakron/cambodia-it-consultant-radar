@@ -1,6 +1,6 @@
-# Cambodia Project & Requirement Scraper 🇰🇭🔔
+# Cambodia IT Consultant Radar 🇰🇭📡
 
-An automated Python scraper that monitors Cambodian project requirements, procurement announcements, consultancies, tenders, bids, and RFPs across Cambodia, dispatching instant notifications directly to Telegram.
+An automated Python radar that monitors Cambodian IT consultancies, software development requirements, ICT/ITC advisory contracts, tech tenders, bids, and RFPs, dispatching instant notifications directly to Telegram.
 
 ---
 
@@ -24,7 +24,7 @@ An automated Python scraper that monitors Cambodian project requirements, procur
 ## 📁 Project Structure
 
 ```plaintext
-cambodia-project-scraper/
+cambodia-it-consultant-radar/
 ├── .github/
 │   └── workflows/
 │       └── daily_check.yml   # GitHub Actions scheduled workflow
@@ -44,7 +44,7 @@ cambodia-project-scraper/
 
 ```bash
 git clone <your-repo-url>
-cd cambodia-project-scraper
+cd cambodia-it-consultant-radar
 ```
 
 ### 2. Create a virtual environment
@@ -108,7 +108,7 @@ To enable automated daily checks and notifications:
    - Under **Workflow permissions**, ensure **Read and write permissions** is selected so GitHub Actions can commit the updated `jobs.db`.
 4. **Trigger Manually**:
    - Go to the **Actions** tab.
-   - Select **Daily Cambodia Project Alerts**.
+   - Select **Daily Cambodia IT Consultant Alerts**.
    - Click **Run workflow**.
 
 ---
