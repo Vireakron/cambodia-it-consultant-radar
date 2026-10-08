@@ -1,17 +1,17 @@
-# Cambodia IT Consultant Radar 🇰🇭📡
+# Cambodia IT Consultant Radar
 
 An automated Python radar that monitors Cambodian IT consultancies, software development requirements, ICT/ITC advisory contracts, tech tenders, bids, and RFPs, dispatching instant notifications directly to Telegram.
 
 ---
 
-## 🌟 Key Features
+## Key Features
 
 - **Automated Daily Monitoring**: Runs automatically every morning at 08:00 AM ICT (01:00 UTC) using GitHub Actions, or manually via `workflow_dispatch`.
 - **Integrated Multi-Portal Aggregator**: Automatically aggregates and scrapes IT opportunities and consultancies across 4 major Cambodian portals:
-  - 🇰🇭 **BongThom** (`bongthom.com`) - General, corporate, and NGO postings (RSS XML + HTML + JSON API).
-  - 🇺🇳 **ReliefWeb Cambodia** (`reliefweb.int`) - Official UN & international NGO consultancies, tenders, and TORs.
-  - 🤝 **CCC Cambodia** (`ccc-cambodia.org`) - Cooperation Committee for Cambodia civil society RFPs, consultancies, and grants.
-  - 💼 **JobNet Cambodia** (`jobnet.com.kh`) - Corporate IT, software engineering, and web development vacancies.
+  - **BongThom** (`bongthom.com`) - General, corporate, and NGO postings (RSS XML + HTML + JSON API).
+  - **ReliefWeb Cambodia** (`reliefweb.int`) - Official UN & international NGO consultancies, tenders, and TORs.
+  - **CCC Cambodia** (`ccc-cambodia.org`) - Cooperation Committee for Cambodia civil society RFPs, consultancies, and grants.
+  - **JobNet Cambodia** (`jobnet.com.kh`) - Corporate IT, software engineering, and web development vacancies.
 - **Smart IT & Consultancy Filtering**:
   - Focuses strictly on the **IT Field**, **Freelancer / Website Projects**, and **ICT / ITC / Digital Consultants**.
   - Employs regex word-boundary matching for short acronyms (`\bit\b`, `\bict\b`, `\bitc\b`) so terms like "IT" do not produce false positives on unrelated words like "Credit", "Community", or "Position".
@@ -21,7 +21,7 @@ An automated Python radar that monitors Cambodian IT consultancies, software dev
 
 ---
 
-## 📁 Project Structure
+## Project Structure
 
 ```plaintext
 cambodia-it-consultant-radar/
@@ -38,7 +38,7 @@ cambodia-it-consultant-radar/
 
 ---
 
-## 🚀 Getting Started Locally
+## Getting Started Locally
 
 ### 1. Clone the repository
 
@@ -93,7 +93,7 @@ python3 scraper.py --dry-run
 
 ---
 
-## 🤖 GitHub Actions Setup
+## GitHub Actions Setup
 
 To enable automated daily checks and notifications:
 
@@ -113,7 +113,7 @@ To enable automated daily checks and notifications:
 
 ---
 
-## ⚙️ Customization
+## Customization
 
 ### Modifying Keywords
 
@@ -139,6 +139,6 @@ on:
 
 ---
 
-## 📄 License
+## License
 
 MIT License. Feel free to modify and distribute for your own monitoring needs.
