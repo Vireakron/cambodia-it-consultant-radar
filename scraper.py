@@ -252,6 +252,140 @@ def fetch_jobnet_listings():
             print(f"Warning: JobNet Cambodia fetch failed ({url}): {e}")
     return items
 
+def fetch_undp_listings():
+    """
+    Fetches UNDP procurement notices (RFPs, RFQs, ITBs, consultancies) for Cambodia.
+    The public notice board is server-rendered HTML listing every UNDP office; rows are
+    filtered down to those whose 'UNDP Office/Country' mentions Cambodia.
+    """
+    if requests is None or BeautifulSoup is None:
+        return []
+    items = []
+    base = "https://procurement-notices.undp.org/"
+    try:
+        resp = requests.get(base, headers=HEADERS, timeout=30)
+        if resp.status_code == 200:
+            soup = BeautifulSoup(resp.text, "lxml")
+            for row in soup.select("a.vacanciesTableLink"):
+                href = row.get("href")
+                spans = row.find_all("span")
+                if not href or len(spans) < 3:
+                    continue
+                title = spans[0].get_text(strip=True)
+                office = spans[2].get_text(" ", strip=True)
+                if title and "cambodia" in office.lower():
+                    items.append({"title": title, "url": base + href, "source": "UNDP"})
+    except Exception as e:
+        print(f"Warning: UNDP procurement fetch failed: {e}")
+    return items
+
+UNGM_CAMBODIA_COUNTRY_ID = 2326
+
+def fetch_ungm_listings(pages=3):
+    """
+    Fetches active UN Global Marketplace (UNGM) procurement notices tagged for Cambodia.
+    UNGM serves its notice table through an anti-forgery protected POST endpoint, so a
+    session is opened first to obtain the verification token. The endpoint caps pages at 15 rows.
+    """
+    if requests is None or BeautifulSoup is None:
+        return []
+    items = []
+    page_url = "https://www.ungm.org/Public/Notice"
+    try:
+        session = requests.Session()
+        session.headers.update(HEADERS)
+        page = session.get(page_url, timeout=30)
+        soup = BeautifulSoup(page.text, "lxml")
+        token_el = soup.find("input", {"name": "__RequestVerificationToken"})
+        if token_el is None:
+            return []
+
+        # Resolve Cambodia's country id from the live filter list, falling back to the known id
+        country_id = UNGM_CAMBODIA_COUNTRY_ID
+        for opt in soup.find_all("option"):
+            if opt.get_text(strip=True) == "Cambodia" and opt.get("value", "").isdigit():
+                country_id = int(opt["value"])
+                break
+
+        headers = {
+            "Content-Type": "application/json",
+            "X-Requested-With": "XMLHttpRequest",
+            "RequestVerificationToken": token_el.get("value", ""),
+            "Referer": page_url,
+        }
+        for page_index in range(pages):
+            payload = {
+                "PageIndex": page_index, "PageSize": 15,
+                "Title": "", "Description": "", "Reference": "",
+                "PublishedFrom": "", "PublishedTo": "", "DeadlineFrom": "", "DeadlineTo": "",
+                "Countries": [country_id], "Agencies": [], "UNSPSCs": [], "NoticeTypes": [],
+                "SortField": "DatePublished", "SortAscending": False,
+                "isPicker": False, "IsSustainable": False, "IsActive": True,
+                "NoticeDisplayType": None, "NoticeSearchTotalLabelId": "noticeSearchTotal",
+                "TypeOfCompetitions": [],
+            }
+            resp = session.post(
+                "https://www.ungm.org/Public/Notice/Search", json=payload, headers=headers, timeout=30
+            )
+            if resp.status_code != 200:
+                break
+            rows = BeautifulSoup(resp.text, "lxml").select("div.dataRow")
+            if not rows:
+                break
+            for row in rows:
+                title_el = row.select_one(".ungm-title")
+                link_el = row.select_one('a[href^="/Public/Notice/"]')
+                if title_el is None or link_el is None:
+                    continue
+                title = title_el.get_text(strip=True)
+                full_url = f"https://www.ungm.org{link_el['href']}"
+                if title and not any(it["url"] == full_url for it in items):
+                    items.append({"title": title, "url": full_url, "source": "UNGM"})
+            if len(rows) < 15:
+                break
+    except Exception as e:
+        print(f"Warning: UNGM fetch failed: {e}")
+    return items
+
+def fetch_worldbank_listings(rows=100):
+    """
+    Fetches World Bank-financed procurement notices for Cambodia (consultant EOIs, RFBs, RFQs)
+    from the public procurement API. Contract Award notices are skipped since they are
+    no longer open opportunities.
+    """
+    if requests is None:
+        return []
+    items = []
+    try:
+        resp = requests.get(
+            "https://search.worldbank.org/api/v2/procnotices",
+            params={
+                "format": "json",
+                "project_ctry_name_exact": "Cambodia",
+                "rows": rows,
+                "srt": "noticedate",
+                "order": "desc",
+                "fl": "id,notice_type,bid_description,project_name,notice_status",
+            },
+            headers=HEADERS,
+            timeout=30,
+        )
+        if resp.status_code == 200:
+            for n in resp.json().get("procnotices", []):
+                if (n.get("notice_type") or "").strip().lower() == "contract award":
+                    continue
+                notice_id = n.get("id")
+                title = (n.get("bid_description") or n.get("project_name") or "").strip()
+                if notice_id and title:
+                    items.append({
+                        "title": title,
+                        "url": f"https://projects.worldbank.org/en/projects-operations/procurement-detail/{notice_id}",
+                        "source": "World Bank",
+                    })
+    except Exception as e:
+        print(f"Warning: World Bank procurement fetch failed: {e}")
+    return items
+
 import argparse
 
 def get_matched_keywords(title, keywords=None):
@@ -374,7 +508,7 @@ def save_matches_to_file(jobs, filepath="matches.txt", title="MATCHING OPPORTUNI
         f.write(f"Report: {title}\n")
         f.write(f"Generated at: {timestamp}\n")
         f.write(f"Total Matches: {len(jobs)}\n")
-        f.write(f"Portals: BongThom, ReliefWeb Cambodia, CCC Cambodia, JobNet Cambodia\n")
+        f.write(f"Portals: BongThom, ReliefWeb Cambodia, CCC Cambodia, JobNet Cambodia, UNDP, UNGM, World Bank\n")
         f.write(f"Filter Focus: IT Field, Freelance Web Projects, ICT/ITC Consultants\n")
         f.write(f"{separator}\n\n")
 
@@ -453,36 +587,60 @@ def fetch_all_listings():
     - ReliefWeb Cambodia (UN & international NGO consultancies and tenders)
     - CCC Cambodia (Civil society, NGO announcements, and RFPs)
     - JobNet Cambodia (Corporate IT and software development positions)
+    - UNDP Procurement Notices (RFPs/RFQs/consultancies for Cambodia)
+    - UNGM (UN Global Marketplace notices tagged for Cambodia)
+    - World Bank (Bank-financed tenders and consultant EOIs for Cambodia)
     """
     all_listings = []
 
-    print("  [1/4] Fetching BongThom listings...")
+    print("  [1/7] Fetching BongThom listings...")
     bongthom_items = fetch_bongthom_listings()
     for it in bongthom_items:
         it.setdefault("source", "BongThom")
     all_listings.extend(bongthom_items)
     print(f"        ✓ {len(bongthom_items)} listings from BongThom")
 
-    print("  [2/4] Fetching ReliefWeb Cambodia consultancies & tenders...")
+    print("  [2/7] Fetching ReliefWeb Cambodia consultancies & tenders...")
     rw_items = fetch_reliefweb_listings()
     for it in rw_items:
         it.setdefault("source", "ReliefWeb")
     all_listings.extend(rw_items)
     print(f"        ✓ {len(rw_items)} listings from ReliefWeb")
 
-    print("  [3/4] Fetching CCC Cambodia announcements & RFPs...")
+    print("  [3/7] Fetching CCC Cambodia announcements & RFPs...")
     ccc_items = fetch_ccc_listings()
     for it in ccc_items:
         it.setdefault("source", "CCC Cambodia")
     all_listings.extend(ccc_items)
     print(f"        ✓ {len(ccc_items)} listings from CCC Cambodia")
 
-    print("  [4/4] Fetching JobNet Cambodia IT & engineering listings...")
+    print("  [4/7] Fetching JobNet Cambodia IT & engineering listings...")
     jobnet_items = fetch_jobnet_listings()
     for it in jobnet_items:
         it.setdefault("source", "JobNet")
     all_listings.extend(jobnet_items)
     print(f"        ✓ {len(jobnet_items)} listings from JobNet Cambodia")
+
+    print("  [5/7] Fetching UNDP procurement notices...")
+    undp_items = fetch_undp_listings()
+    for it in undp_items:
+        it.setdefault("source", "UNDP")
+    all_listings.extend(undp_items)
+    print(f"        ✓ {len(undp_items)} listings from UNDP")
+
+    print("  [6/7] Fetching UNGM (UN Global Marketplace) notices...")
+    ungm_items = fetch_ungm_listings()
+    for it in ungm_items:
+        it.setdefault("source", "UNGM")
+    all_listings.extend(ungm_items)
+    print(f"        ✓ {len(ungm_items)} listings from UNGM")
+
+    print("  [7/7] Fetching World Bank procurement notices...")
+    wb_items = fetch_worldbank_listings()
+    for it in wb_items:
+        it.setdefault("source", "World Bank")
+    all_listings.extend(wb_items)
+    print(f"        ✓ {len(wb_items)} listings from World Bank")
 
     return all_listings
 

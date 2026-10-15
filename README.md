@@ -7,11 +7,14 @@ An automated Python radar that monitors Cambodian IT consultancies, software dev
 ## Key Features
 
 - **Automated Daily Monitoring**: Runs automatically every morning at 08:00 AM ICT (01:00 UTC) using GitHub Actions, or manually via `workflow_dispatch`.
-- **Integrated Multi-Portal Aggregator**: Automatically aggregates and scrapes IT opportunities and consultancies across 4 major Cambodian portals:
+- **Integrated Multi-Portal Aggregator**: Automatically aggregates and scrapes IT opportunities and consultancies across 7 major Cambodian and international portals:
   - **BongThom** (`bongthom.com`) - General, corporate, and NGO postings (RSS XML + HTML + JSON API).
   - **ReliefWeb Cambodia** (`reliefweb.int`) - Official UN & international NGO consultancies, tenders, and TORs.
   - **CCC Cambodia** (`ccc-cambodia.org`) - Cooperation Committee for Cambodia civil society RFPs, consultancies, and grants.
   - **JobNet Cambodia** (`jobnet.com.kh`) - Corporate IT, software engineering, and web development vacancies.
+  - **UNDP Procurement Notices** (`procurement-notices.undp.org`) - UNDP RFPs, RFQs, and consultancies for Cambodia.
+  - **UNGM** (`ungm.org`) - UN Global Marketplace tenders tagged for Cambodia.
+  - **World Bank** (`search.worldbank.org`) - Bank-financed tenders and consultant expressions of interest for Cambodia (contract awards are skipped).
 - **Smart IT & Consultancy Filtering**:
   - Focuses strictly on the **IT Field**, **Freelancer / Website Projects**, and **ICT / ITC / Digital Consultants**.
   - Employs regex word-boundary matching for short acronyms (`\bit\b`, `\bict\b`, `\bitc\b`) so terms like "IT" do not produce false positives on unrelated words like "Credit", "Community", or "Position".
