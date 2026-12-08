@@ -6,3 +6,4 @@ if APP_DIR not in sys.path:
     sys.path.insert(0, APP_DIR)
 
 from app import app as application
+
