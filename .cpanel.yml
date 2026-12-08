@@ -1,0 +1,9 @@
+---
+deployment:
+  tasks:
+    - export DEPLOYPATH=/home2/dpdc783/cambodia-it-consultant-radar
+    - /bin/mkdir -p $DEPLOYPATH $DEPLOYPATH/ui $DEPLOYPATH/tmp
+    - /bin/cp app.py scraper.py passenger_wsgi.py requirements.txt $DEPLOYPATH/
+    - /bin/cp -R ui/. $DEPLOYPATH/ui/
+    - test -f $DEPLOYPATH/jobs.db || /bin/cp jobs.db $DEPLOYPATH/jobs.db
+    - touch $DEPLOYPATH/tmp/restart.txt
