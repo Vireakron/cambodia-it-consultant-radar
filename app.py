@@ -2,25 +2,34 @@ import argparse
 import csv
 import io
 import json
-import mimetypes
 import os
 import re
 import sqlite3
 import sys
 import threading
-import time
 import webbrowser
 from datetime import datetime
-from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import unquote, urlparse
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+if __name__ == "__main__" and os.environ.get("_SCRAPER_VENV_REEXEC") != "1":
+    try:
+        import flask  # noqa: F401
+        import requests  # noqa: F401
+    except ImportError:
+        venv_python = os.path.join(BASE_DIR, ".venv", "bin", "python")
+        if os.path.exists(venv_python):
+            os.environ["_SCRAPER_VENV_REEXEC"] = "1"
+            os.execv(venv_python, [venv_python] + sys.argv)
+
+from flask import Flask, Response, jsonify, request
 
 import scraper
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UI_DIR = os.path.join(BASE_DIR, "ui")
-DEFAULT_DB_PATH = os.path.join(BASE_DIR, "jobs.db")
-DEFAULT_MATCHES_PATH = os.path.join(BASE_DIR, "matches.txt")
+DEFAULT_DB_PATH = os.environ.get("RADAR_DB_PATH") or os.path.join(BASE_DIR, "jobs.db")
+DEFAULT_MATCHES_PATH = os.environ.get("RADAR_MATCHES_PATH") or os.path.join(BASE_DIR, "matches.txt")
 
 ACRONYMS = {
     "it", "ict", "itc", "rfp", "rfq", "rfb", "eoi", "itb", "tor", "undp",
@@ -111,7 +120,7 @@ def parse_matches_txt(filepath):
 
 
 class RadarService:
-    """Backend service managing SQLite state, portal scans, and Telegram dispatch."""
+    """Backend service managing SQLite state, portal scans, and optional Telegram dispatch."""
 
     def __init__(self, db_path=DEFAULT_DB_PATH, matches_path=DEFAULT_MATCHES_PATH):
         self.db_path = db_path
@@ -132,7 +141,15 @@ class RadarService:
             "started_at": None,
             "finished_at": None,
             "portal_progress": {
-                p["id"]: {"id": p["id"], "name": p["name"], "label": p["label"], "status": "idle", "fetched": 0, "matched": 0, "error": None}
+                p["id"]: {
+                    "id": p["id"],
+                    "name": p["name"],
+                    "label": p["label"],
+                    "status": "idle",
+                    "fetched": 0,
+                    "matched": 0,
+                    "error": None,
+                }
                 for p in scraper.PORTALS
             },
             "total_scanned": 0,
@@ -151,7 +168,6 @@ class RadarService:
             cur = conn.cursor()
             existing_count = cur.execute("SELECT COUNT(*) FROM opportunities").fetchone()[0]
 
-            # 1. Seed from matches.txt if available (only filling missing rows so user edits persist)
             txt_entries, generated_at = parse_matches_txt(self.matches_path)
             ts_matches = generated_at or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             for entry in txt_entries:
@@ -164,7 +180,6 @@ class RadarService:
                         timestamp=ts_matches,
                     )
 
-            # 2. Backfill any legacy URLs in seen_jobs not yet represented in opportunities
             legacy_rows = cur.execute(
                 """
                 SELECT s.url FROM seen_jobs s
@@ -385,44 +400,27 @@ class RadarService:
                                 "status": pinfo["status"],
                             }
 
-                if not dry_run:
-                    cur.execute(
-                        """
-                        INSERT INTO scan_runs (ran_at, mode, total_scanned, total_matches, new_matches, portal_stats)
-                        VALUES (?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            now_ts,
-                            "live",
-                            len(listings),
-                            len(matched_all),
-                            len(new_matches),
-                            json.dumps(portal_stats_snapshot),
-                        ),
+                cur.execute(
+                    """
+                    INSERT INTO scan_runs (ran_at, mode, total_scanned, total_matches, new_matches, portal_stats)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        now_ts,
+                        "dry-run" if dry_run else "live",
+                        len(listings),
+                        len(matched_all),
+                        len(new_matches),
+                        json.dumps(portal_stats_snapshot),
+                    ),
+                )
+                conn.commit()
+                if not dry_run and matched_all and self.matches_path:
+                    scraper.save_matches_to_file(
+                        new_matches if new_matches else matched_all,
+                        filepath=self.matches_path,
+                        title="NEW MATCHING OPPORTUNITIES" if new_matches else "ALL ACTIVE MATCHING OPPORTUNITIES",
                     )
-                    conn.commit()
-                    if matched_all and self.matches_path:
-                        scraper.save_matches_to_file(
-                            new_matches if new_matches else matched_all,
-                            filepath=self.matches_path,
-                            title="NEW MATCHING OPPORTUNITIES" if new_matches else "ALL ACTIVE MATCHING OPPORTUNITIES",
-                        )
-                else:
-                    cur.execute(
-                        """
-                        INSERT INTO scan_runs (ran_at, mode, total_scanned, total_matches, new_matches, portal_stats)
-                        VALUES (?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            now_ts,
-                            "dry-run",
-                            len(listings),
-                            len(matched_all),
-                            len(new_matches),
-                            json.dumps(portal_stats_snapshot),
-                        ),
-                    )
-                    conn.commit()
             finally:
                 conn.close()
 
@@ -596,7 +594,6 @@ class RadarService:
                 f"cambodia_it_radar_{stamp}.csv",
             )
 
-        # Default: txt matching scraper.save_matches_to_file format
         ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         sep = "=" * 80
         sub_sep = "-" * 80
@@ -632,143 +629,127 @@ class RadarService:
         )
 
 
-def make_handler(service, ui_dir=UI_DIR):
-    class RadarRequestHandler(BaseHTTPRequestHandler):
-        def log_message(self, format, *args):
-            if os.environ.get("RADAR_UI_QUIET") != "1":
-                super().log_message(format, *args)
-
-        def _send_json(self, data, status=HTTPStatus.OK):
-            body = json.dumps(data, ensure_ascii=False).encode("utf-8")
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-
-        def _send_bytes(self, data, content_type, status=HTTPStatus.OK, download_name=None):
-            self.send_response(status)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(data)))
-            if download_name:
-                self.send_header("Content-Disposition", f'attachment; filename="{download_name}"')
-            self.end_headers()
-            self.wfile.write(data)
-
-        def _read_json_body(self):
-            length = int(self.headers.get("Content-Length", "0") or "0")
-            if length == 0:
-                return {}
-            raw = self.rfile.read(length)
-            return json.loads(raw.decode("utf-8"))
-
-        def _serve_static(self, rel_path):
-            safe_path = os.path.normpath(os.path.join(ui_dir, rel_path))
-            if not safe_path.startswith(os.path.abspath(ui_dir)) or not os.path.isfile(safe_path):
-                self._send_json({"error": "File not found"}, HTTPStatus.NOT_FOUND)
-                return
-            mime, _ = mimetypes.guess_type(safe_path)
-            content_type = mime or "application/octet-stream"
-            if content_type.startswith("text/") or content_type in ("application/javascript", "application/json"):
-                content_type += "; charset=utf-8"
-            with open(safe_path, "rb") as f:
-                data = f.read()
-            self._send_bytes(data, content_type)
-
-        def do_GET(self):
-            parsed = urlparse(self.path)
-            path = parsed.path
-            qs = parse_qs(parsed.query)
-
-            if path in ("/", "/index.html"):
-                return self._serve_static("index.html")
-            if path.startswith("/static/"):
-                return self._serve_static(path[len("/static/"):])
-            if path == "/api/state":
-                return self._send_json(service.get_state())
-            if path == "/api/scan/status":
-                return self._send_json(service.get_scan_status())
-            if path == "/api/export":
-                fmt = (qs.get("format") or ["txt"])[0]
-                scope = (qs.get("scope") or ["all"])[0]
-                portal = (qs.get("portal") or [None])[0]
-                query = (qs.get("q") or [None])[0]
-                data, ctype, fname = service.export_opportunities(fmt=fmt, scope=scope, portal=portal, query=query)
-                return self._send_bytes(data, ctype, download_name=fname)
-
-            self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
-
-        def do_POST(self):
-            parsed = urlparse(self.path)
-            path = parsed.path
-
-            try:
-                body = self._read_json_body()
-            except Exception:
-                return self._send_json({"error": "Invalid JSON body"}, HTTPStatus.BAD_REQUEST)
-
-            try:
-                if path == "/api/scan":
-                    started, state = service.start_scan(
-                        portal_ids=body.get("portals"),
-                        dry_run=bool(body.get("dry_run", False)),
-                        send_telegram=bool(body.get("send_telegram", False)),
-                        bot_token=body.get("bot_token"),
-                        chat_id=body.get("chat_id"),
-                    )
-                    if not started:
-                        return self._send_json({"error": "A scan is already in progress.", "scan": state}, HTTPStatus.CONFLICT)
-                    return self._send_json({"started": True, "scan": state}, HTTPStatus.ACCEPTED)
-
-                if path == "/api/opportunities/update":
-                    result = service.update_opportunity(body)
-                    return self._send_json(result)
-
-                if path == "/api/test-keyword":
-                    result = service.test_keyword_match(body.get("title", ""))
-                    return self._send_json(result)
-
-                if path == "/api/telegram/send":
-                    result = service.send_telegram_manual(
-                        scope=body.get("scope", "unread"),
-                        urls=body.get("urls"),
-                        bot_token=body.get("bot_token"),
-                        chat_id=body.get("chat_id"),
-                    )
-                    return self._send_json(result)
-
-                if path == "/api/history/reset":
-                    result = service.reset_seen_history(mark_unread=bool(body.get("mark_unread", False)))
-                    return self._send_json(result)
-
-                return self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
-            except ValueError as ve:
-                return self._send_json({"error": str(ve)}, HTTPStatus.BAD_REQUEST)
-            except KeyError as ke:
-                return self._send_json({"error": str(ke)}, HTTPStatus.NOT_FOUND)
-            except Exception as exc:
-                return self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
-
-    return RadarRequestHandler
-
-
-def create_server(host="127.0.0.1", port=8080, db_path=DEFAULT_DB_PATH, matches_path=DEFAULT_MATCHES_PATH):
+def create_app(db_path=DEFAULT_DB_PATH, matches_path=DEFAULT_MATCHES_PATH, ui_dir=UI_DIR):
+    flask_app = Flask(__name__, static_folder=ui_dir, static_url_path="/static")
+    flask_app.json.ensure_ascii = False
     service = RadarService(db_path=db_path, matches_path=matches_path)
-    handler = make_handler(service)
-    ThreadingHTTPServer.allow_reuse_address = True
-    server = ThreadingHTTPServer((host, port), handler)
-    server.radar_service = service
-    return server
+    flask_app.radar_service = service
+
+    @flask_app.after_request
+    def _no_cache_api(resp):
+        if request.path.startswith("/api/"):
+            resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    @flask_app.route("/")
+    @flask_app.route("/index.html")
+    def index():
+        index_path = os.path.join(ui_dir, "index.html")
+        with open(index_path, "r", encoding="utf-8") as f:
+            html = f.read()
+        base = request.script_root.rstrip("/")
+        if base:
+            html = html.replace('href="/static/', f'href="{base}/static/')
+            html = html.replace('src="/static/', f'src="{base}/static/')
+        base_script = f"<script>window.APP_BASE = {json.dumps(base)};</script>"
+        html = html.replace("</head>", f"  {base_script}\n</head>", 1)
+        return Response(html, mimetype="text/html; charset=utf-8")
+
+    @flask_app.get("/api/health")
+    def api_health():
+        return jsonify({"status": "ok"})
+
+    @flask_app.get("/api/state")
+    def api_state():
+        return jsonify(service.get_state())
+
+    @flask_app.get("/api/scan/status")
+    def api_scan_status():
+        return jsonify(service.get_scan_status())
+
+    @flask_app.post("/api/scan")
+    def api_scan():
+        body = request.get_json(silent=True) or {}
+        try:
+            started, state = service.start_scan(
+                portal_ids=body.get("portals"),
+                dry_run=bool(body.get("dry_run", False)),
+                send_telegram=bool(body.get("send_telegram", False)),
+                bot_token=body.get("bot_token"),
+                chat_id=body.get("chat_id"),
+            )
+            if not started:
+                return jsonify({"error": "A scan is already in progress.", "scan": state}), 409
+            return jsonify({"started": True, "scan": state}), 202
+        except ValueError as ve:
+            return jsonify({"error": str(ve)}), 400
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 500
+
+    @flask_app.post("/api/opportunities/update")
+    def api_update_opportunity():
+        body = request.get_json(silent=True) or {}
+        try:
+            return jsonify(service.update_opportunity(body))
+        except ValueError as ve:
+            return jsonify({"error": str(ve)}), 400
+        except KeyError as ke:
+            return jsonify({"error": str(ke)}), 404
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 500
+
+    @flask_app.post("/api/test-keyword")
+    def api_test_keyword():
+        body = request.get_json(silent=True) or {}
+        return jsonify(service.test_keyword_match(body.get("title", "")))
+
+    @flask_app.post("/api/telegram/send")
+    def api_telegram_send():
+        body = request.get_json(silent=True) or {}
+        try:
+            result = service.send_telegram_manual(
+                scope=body.get("scope", "unread"),
+                urls=body.get("urls"),
+                bot_token=body.get("bot_token"),
+                chat_id=body.get("chat_id"),
+            )
+            return jsonify(result)
+        except ValueError as ve:
+            return jsonify({"error": str(ve)}), 400
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 500
+
+    @flask_app.post("/api/history/reset")
+    def api_history_reset():
+        body = request.get_json(silent=True) or {}
+        return jsonify(service.reset_seen_history(mark_unread=bool(body.get("mark_unread", False))))
+
+    @flask_app.get("/api/export")
+    def api_export():
+        fmt = request.args.get("format", "txt")
+        scope = request.args.get("scope", "all")
+        portal = request.args.get("portal")
+        query = request.args.get("q")
+        data, ctype, fname = service.export_opportunities(fmt=fmt, scope=scope, portal=portal, query=query)
+        resp = Response(data, mimetype=ctype)
+        resp.headers["Content-Disposition"] = f'attachment; filename="{fname}"'
+        return resp
+
+    return flask_app
+
+
+# WSGI application instance for cPanel Passenger, Gunicorn, etc.
+app = create_app()
 
 
 def run_server(host="127.0.0.1", port=8080, open_browser=True, db_path=DEFAULT_DB_PATH, matches_path=DEFAULT_MATCHES_PATH):
-    server = create_server(host=host, port=port, db_path=db_path, matches_path=matches_path)
-    actual_port = server.server_address[1]
-    url = f"http://{host}:{actual_port}"
+    flask_app = app if (db_path == DEFAULT_DB_PATH and matches_path == DEFAULT_MATCHES_PATH) else create_app(
+        db_path=db_path, matches_path=matches_path
+    )
+    url = f"http://{host}:{port}"
 
     print("\n" + "=" * 72)
-    print("  🇰🇭  CAMBODIA IT CONSULTANT RADAR — WEB UI")
+    print("  🇰🇭  CAMBODIA IT CONSULTANT RADAR — WEB UI (Flask)")
     print("=" * 72)
     print(f"  Dashboard URL : {url}")
     print(f"  Database      : {db_path}")
@@ -778,17 +759,12 @@ def run_server(host="127.0.0.1", port=8080, open_browser=True, db_path=DEFAULT_D
     if open_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
 
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("\nShutting down Cambodia IT Consultant Radar UI...")
-    finally:
-        server.server_close()
+    flask_app.run(host=host, port=port, debug=False, threaded=True)
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Cambodia IT Consultant Radar — Local Web UI Dashboard"
+        description="Cambodia IT Consultant Radar — Flask Web UI Dashboard"
     )
     parser.add_argument("--host", default="127.0.0.1", help="Host interface to bind (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8080, help="Port to listen on (default: 8080)")
@@ -800,10 +776,4 @@ def main():
 
 
 if __name__ == "__main__":
-    if scraper.requests is None and os.environ.get("_SCRAPER_VENV_REEXEC") != "1":
-        venv_python = os.path.join(BASE_DIR, ".venv", "bin", "python")
-        if os.path.exists(venv_python):
-            os.environ["_SCRAPER_VENV_REEXEC"] = "1"
-            os.execv(venv_python, [venv_python] + sys.argv)
     main()
-

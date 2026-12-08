@@ -113,8 +113,10 @@
     }, 3200);
   }
 
+  const APP_BASE = (window.APP_BASE || "").replace(/\/+$/, "");
+
   async function api(path, options = {}) {
-    const res = await fetch(path, {
+    const res = await fetch(`${APP_BASE}${path}`, {
       headers: { "Content-Type": "application/json", ...(options.headers || {}) },
       ...options,
     });
@@ -683,7 +685,7 @@
     });
     if (state.portalFilter !== "all") params.set("portal", state.portalFilter);
     if (state.search.trim()) params.set("q", state.search.trim());
-    window.location.href = `/api/export?${params.toString()}`;
+    window.location.href = `${APP_BASE}/api/export?${params.toString()}`;
     els.exportDropdown.classList.remove("open");
   }
 

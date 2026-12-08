@@ -66,7 +66,7 @@ NON_IT_EXCLUSIONS = [
 ]
 
 def init_db(db_path="jobs.db"):
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(db_path, timeout=15)
     conn.execute("CREATE TABLE IF NOT EXISTS seen_jobs (url TEXT PRIMARY KEY)")
     conn.execute(
         """
