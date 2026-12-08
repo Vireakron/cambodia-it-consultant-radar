@@ -19,6 +19,7 @@ An automated Python radar that monitors Cambodian IT consultancies, software dev
   - Focuses strictly on the **IT Field**, **Freelancer / Website Projects**, and **ICT / ITC / Digital Consultants**.
   - Employs regex word-boundary matching for short acronyms (`\bit\b`, `\bict\b`, `\bitc\b`) so terms like "IT" do not produce false positives on unrelated words like "Credit", "Community", or "Position".
   - Automatically filters out non-IT bids (e.g. vehicles, motorcycles, daycare supplies) and non-IT consultancies (e.g. tree nurseries, eye health, gender equality).
+- **Interactive Web Dashboard UI**: Zero-dependency local web interface (`app.py` or `python3 scraper.py --ui`) with live multi-portal scanning, real-time search & keyword/portal filtering, shortlisting & proposal notes, dry-run preview, live title-filter tester, Telegram dispatch, scan history, and `.txt`/`.csv`/`.json` export.
 - **Duplicate Prevention**: Tracks seen project URLs in a lightweight SQLite database (`jobs.db`) committed automatically back to the repository after each run.
 - **Telegram Notifications**: Dispatches neatly formatted Markdown alerts with direct links, automatic message batching/chunking to adhere to Telegram's 4,096 character limit, and clean error handling.
 
@@ -31,10 +32,16 @@ cambodia-it-consultant-radar/
 ├── .github/
 │   └── workflows/
 │       └── daily_check.yml   # GitHub Actions scheduled workflow
+├── ui/
+│   ├── index.html            # Web dashboard markup
+│   ├── styles.css            # Responsive dark/light theme styles
+│   └── app.js                # Interactive dashboard client
+├── app.py                    # Local Web UI server & REST API (zero extra deps)
 ├── scraper.py                # Core scraper, filtering, and Telegram notifier
-├── test_scraper.py           # Unit test suite
+├── test_scraper.py           # Core scraper unit test suite
+├── test_ui.py                # Web UI & API unit test suite
 ├── requirements.txt          # Python dependencies
-├── jobs.db                   # SQLite database tracking seen opportunity URLs
+├── jobs.db                   # SQLite database tracking seen URLs & opportunities
 ├── .gitignore                # Git ignore rules
 └── README.md                 # Project documentation
 ```
@@ -74,14 +81,36 @@ export TELEGRAM_CHAT_ID="your_chat_id_here"
 
 > **Note:** If `TELEGRAM_BOT_TOKEN` or `TELEGRAM_CHAT_ID` are omitted, the scraper will still run, fetch listings, update `jobs.db`, and print a summary to stdout without raising an error.
 
-### 5. Run the Scraper
+### 5. Launch the Web UI Dashboard
+
+Start the built-in local web interface (no extra packages required):
+
+```bash
+# Launch the dashboard (automatically opens http://127.0.0.1:8080 in your browser)
+python3 app.py
+
+# Or launch via scraper.py
+python3 scraper.py --ui
+
+# Custom port / skip auto-opening browser
+python3 app.py --port 8090 --no-browser
+```
+
+From the dashboard you can:
+- Run **live** or **dry-run** scans across all 7 portals (or toggle specific portals).
+- Search and filter opportunities by **Portal**, **Keyword**, **New / Unread**, **Shortlisted**, or **Dismissed**.
+- **Bookmark** opportunities, save personal proposal **notes**, and export filtered views to **TXT**, **CSV**, or **JSON**.
+- Test any job title against the keyword & exclusion rules in the **Tools > Filter Tester** drawer.
+- Send **Telegram** alerts manually or automatically on live scans, inspect **Scan History**, and reset `seen_jobs`.
+
+### 6. Run the CLI Scraper
 
 ```bash
 # Run and print new matches to the terminal (automatically saves to matches.txt)
 python3 scraper.py
 
 # Display all active matching listings in terminal and save all to matches.txt
-python3 scraper.py --all
+python3 scraper.py --all 
 
 # Save matches to a custom text file name
 python3 scraper.py --all -o today_bids.txt

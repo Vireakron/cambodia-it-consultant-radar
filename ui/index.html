@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cambodia IT Consultant Radar</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="9" opacity="0.35"/>
+            <circle cx="12" cy="12" r="5" opacity="0.65"/>
+            <circle cx="12" cy="12" r="1.5" fill="currentColor"/>
+            <path d="M12 12 L18.5 5.5" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div>
+          <h1>Cambodia IT Consultant Radar</h1>
+          <p class="brand-subtitle">7-Portal IT Consultancy, RFP &amp; Tech Tender Monitor</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <label class="toggle-pill" title="Preview live scan results without modifying jobs.db or sending Telegram alerts">
+          <input type="checkbox" id="dryRunToggle" />
+          <span>Dry Run</span>
+        </label>
+
+        <button class="btn btn-primary" id="scanBtn">
+          <span class="btn-icon" id="scanBtnIcon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" stroke-linecap="round"/>
+              <path d="M21 3v6h-6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <span id="scanBtnLabel">Scan Portals</span>
+        </button>
+
+        <div class="dropdown" id="exportDropdown">
+          <button class="btn btn-secondary" id="exportMenuBtn" aria-haspopup="true" aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="icon-sm">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke-linecap="round"/>
+              <polyline points="7 10 12 15 17 10" stroke-linecap="round" stroke-linejoin="round"/>
+              <line x1="12" y1="15" x2="12" y2="3" stroke-linecap="round"/>
+            </svg>
+            Export
+          </button>
+          <div class="dropdown-menu" id="exportMenu" role="menu">
+            <button data-export="txt" role="menuitem">Download Report (.txt)</button>
+            <button data-export="csv" role="menuitem">Download Spreadsheet (.csv)</button>
+            <button data-export="json" role="menuitem">Download Data (.json)</button>
+          </div>
+        </div>
+
+        <button class="btn btn-ghost" id="openToolsBtn" title="Filter Rules, Telegram Alerts &amp; Scan History">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="icon-sm">
+            <line x1="4" y1="21" x2="4" y2="14" stroke-linecap="round"/>
+            <line x1="4" y1="10" x2="4" y2="3" stroke-linecap="round"/>
+            <line x1="12" y1="21" x2="12" y2="12" stroke-linecap="round"/>
+            <line x1="12" y1="8" x2="12" y2="3" stroke-linecap="round"/>
+            <line x1="20" y1="21" x2="20" y2="16" stroke-linecap="round"/>
+            <line x1="20" y1="12" x2="20" y2="3" stroke-linecap="round"/>
+            <circle cx="4" cy="12" r="2"/>
+            <circle cx="12" cy="10" r="2"/>
+            <circle cx="20" cy="14" r="2"/>
+          </svg>
+          Tools
+        </button>
+
+        <button class="btn btn-icon-only" id="themeToggleBtn" title="Toggle Light / Dark Theme" aria-label="Toggle Theme">
+          <svg id="themeIconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="icon-sm">
+            <circle cx="12" cy="12" r="5"/>
+            <line x1="12" y1="1" x2="12" y2="3"/>
+            <line x1="12" y1="21" x2="12" y2="23"/>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+            <line x1="1" y1="12" x2="3" y2="12"/>
+            <line x1="21" y1="12" x2="23" y2="12"/>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- KPI Cards -->
+      <section class="kpi-grid" aria-label="Summary metrics">
+        <button class="kpi-card" data-jump-tab="all">
+          <span class="kpi-label">Tracked Opportunities</span>
+          <strong class="kpi-value" id="statTotal">0</strong>
+          <span class="kpi-meta" id="statPortalsMeta">Across 7 Cambodian &amp; UN portals</span>
+        </button>
+        <button class="kpi-card kpi-accent-new" data-jump-tab="unread">
+          <span class="kpi-label">New / Unread</span>
+          <strong class="kpi-value" id="statUnread">0</strong>
+          <span class="kpi-meta">Freshly matched opportunities</span>
+        </button>
+        <button class="kpi-card kpi-accent-star" data-jump-tab="bookmarked">
+          <span class="kpi-label">Shortlisted</span>
+          <strong class="kpi-value" id="statBookmarked">0</strong>
+          <span class="kpi-meta">Bookmarked bids &amp; roles</span>
+        </button>
+        <button class="kpi-card kpi-accent-db" id="statDbCard">
+          <span class="kpi-label">Seen URLs in SQLite</span>
+          <strong class="kpi-value" id="statSeenDb">0</strong>
+          <span class="kpi-meta" id="statLastScanMeta">No scans run in this session</span>
+        </button>
+      </section>
+
+      <!-- Live Scan Banner -->
+      <section class="scan-banner hidden" id="scanBanner" aria-live="polite">
+        <div class="scan-banner-header">
+          <div class="scan-banner-title">
+            <span class="pulse-dot" id="scanPulseDot"></span>
+            <strong id="scanBannerHeading">Scanning portals...</strong>
+            <span class="scan-banner-sub" id="scanBannerSummary"></span>
+          </div>
+          <button class="btn-text hidden" id="closeScanBannerBtn">Dismiss</button>
+        </div>
+        <div class="scan-progress-grid" id="scanProgressGrid"></div>
+      </section>
+
+      <!-- Dry Run Preview Banner -->
+      <section class="dryrun-panel hidden" id="dryRunPanel">
+        <div class="dryrun-header">
+          <div>
+            <span class="badge badge-warn">DRY RUN PREVIEW</span>
+            <strong id="dryRunTitle">0 matching opportunities previewed</strong>
+            <p class="dryrun-sub">Database (<code>jobs.db</code>) and Telegram were not modified.</p>
+          </div>
+          <button class="btn btn-secondary btn-sm" id="clearDryRunBtn">Close Preview</button>
+        </div>
+        <div class="dryrun-list" id="dryRunList"></div>
+      </section>
+
+      <!-- Portal Filter & Target Selection Strip -->
+      <section class="portal-strip">
+        <div class="portal-strip-header">
+          <div class="portal-strip-title">
+            <h2>Portals</h2>
+            <span class="hint-text">Click a portal to filter results · Checkboxes choose which portals to scan</span>
+          </div>
+          <div class="portal-strip-actions">
+            <button class="btn-text" id="filterAllPortalsBtn">Show All</button>
+            <span class="divider-dot">·</span>
+            <button class="btn-text" id="selectAllScanPortalsBtn">Select All for Scan</button>
+          </div>
+        </div>
+        <div class="portal-chips" id="portalChips"></div>
+      </section>
+
+      <!-- Search & View Tabs Toolbar -->
+      <section class="toolbar">
+        <div class="tabs" role="tablist" aria-label="Opportunity views">
+          <button class="tab active" data-tab="all" role="tab">
+            All <span class="tab-count" id="tabCountAll">0</span>
+          </button>
+          <button class="tab" data-tab="unread" role="tab">
+            New <span class="tab-count" id="tabCountUnread">0</span>
+          </button>
+          <button class="tab" data-tab="bookmarked" role="tab">
+            Shortlisted <span class="tab-count" id="tabCountBookmarked">0</span>
+          </button>
+          <button class="tab" data-tab="dismissed" role="tab">
+            Dismissed <span class="tab-count" id="tabCountDismissed">0</span>
+          </button>
+        </div>
+
+        <div class="toolbar-controls">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="icon-sm search-icon">
+              <circle cx="11" cy="11" r="8"/>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            <input type="search" id="searchInput" placeholder="Search titles, keywords, notes... ( / )" autocomplete="off" />
+          </div>
+
+          <select id="keywordFilter" class="select-control" aria-label="Filter by keyword">
+            <option value="all">All Keywords</option>
+          </select>
+
+          <select id="sortSelect" class="select-control" aria-label="Sort opportunities">
+            <option value="newest">Newest / Unread First</option>
+            <option value="last_seen">Recently Seen</option>
+            <option value="portal">Portal (A–Z)</option>
+            <option value="title">Title (A–Z)</option>
+          </select>
+
+          <button class="btn btn-secondary btn-sm hidden" id="markAllReadBtn">Mark All Read</button>
+        </div>
+      </section>
+
+      <!-- Active Filter Pills -->
+      <div class="active-filters hidden" id="activeFilters"></div>
+
+      <!-- Opportunities List -->
+      <section class="opportunity-list" id="opportunityList" aria-label="Matched opportunities"></section>
+    </main>
+  </div>
+
+  <!-- Slide-Over Tools Drawer -->
+  <div class="drawer-backdrop hidden" id="drawerBackdrop"></div>
+  <aside class="drawer hidden" id="toolsDrawer" aria-label="Radar Tools">
+    <div class="drawer-header">
+      <h2>Radar Tools &amp; Settings</h2>
+      <button class="btn btn-icon-only" id="closeDrawerBtn" aria-label="Close drawer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="icon-sm">
+          <line x1="18" y1="6" x2="6" y2="18"/>
+          <line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="drawer-tabs">
+      <button class="drawer-tab active" data-drawer-tab="tester">Filter Tester</button>
+      <button class="drawer-tab" data-drawer-tab="telegram">Telegram</button>
+      <button class="drawer-tab" data-drawer-tab="history">History &amp; DB</button>
+    </div>
+
+    <div class="drawer-body">
+      <!-- Panel 1: Filter Rules & Live Title Tester -->
+      <div class="drawer-panel" id="panel-tester">
+        <div class="card-section">
+          <h3>Test a Job Title</h3>
+          <p class="muted-text">Check how the IT &amp; Consultancy filter evaluates any title before or after editing rules.</p>
+          <div class="input-row">
+            <input type="text" id="testTitleInput" placeholder="e.g. National ICT &amp; Website Consultant" />
+            <button class="btn btn-primary btn-sm" id="runTestTitleBtn">Test</button>
+          </div>
+          <div id="testTitleResult" class="test-result hidden"></div>
+        </div>
+
+        <div class="card-section">
+          <h3>Active Focus Categories</h3>
+          <ul class="category-list" id="filterCategoriesList"></ul>
+        </div>
+
+        <div class="card-section">
+          <h3>Direct IT Keywords</h3>
+          <div class="chip-cloud" id="directKeywordsCloud"></div>
+        </div>
+
+        <div class="card-section">
+          <h3>Word-Boundary Short Acronyms</h3>
+          <div class="chip-cloud" id="shortAcronymsCloud"></div>
+        </div>
+
+        <div class="card-section">
+          <h3>Non-IT Exclusions</h3>
+          <div class="chip-cloud chip-cloud-danger" id="exclusionsCloud"></div>
+        </div>
+      </div>
+
+      <!-- Panel 2: Telegram Notifications -->
+      <div class="drawer-panel hidden" id="panel-telegram">
+        <div class="card-section">
+          <h3>Telegram Environment Status</h3>
+          <div id="telegramEnvBadge" class="env-status">Checking...</div>
+          <p class="muted-text">
+            Set <code>TELEGRAM_BOT_TOKEN</code> and <code>TELEGRAM_CHAT_ID</code> in your shell environment, or provide temporary session credentials below.
+          </p>
+        </div>
+
+        <div class="card-section">
+          <h3>Send Notification</h3>
+          <label class="field-label">
+            Opportunities to Send
+            <select id="telegramScope" class="select-control full-width">
+              <option value="unread">New / Unread Opportunities</option>
+              <option value="bookmarked">Shortlisted / Bookmarked</option>
+              <option value="all">All Active Opportunities</option>
+            </select>
+          </label>
+
+          <label class="field-label">
+            Bot Token (optional override)
+            <input type="password" id="telegramTokenInput" placeholder="Uses TELEGRAM_BOT_TOKEN env var if blank" autocomplete="off" />
+          </label>
+
+          <label class="field-label">
+            Chat ID (optional override)
+            <input type="text" id="telegramChatInput" placeholder="Uses TELEGRAM_CHAT_ID env var if blank" autocomplete="off" />
+          </label>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="autoTelegramOnScan" />
+            <span>Also notify Telegram automatically when running live scans</span>
+          </label>
+
+          <button class="btn btn-primary full-width" id="sendTelegramBtn">Dispatch Telegram Alert</button>
+          <div id="telegramFeedback" class="feedback-box hidden"></div>
+        </div>
+      </div>
+
+      <!-- Panel 3: Scan History & DB -->
+      <div class="drawer-panel hidden" id="panel-history">
+        <div class="card-section">
+          <h3>Recent Scan Runs</h3>
+          <div id="scanHistoryList" class="history-list"></div>
+        </div>
+
+        <div class="card-section danger-zone">
+          <h3>Reset Deduplication History</h3>
+          <p class="muted-text">
+            Clears the <code>seen_jobs</code> table in <code>jobs.db</code> so the next scan treats all active portal listings as brand new. Your bookmarks and notes remain intact.
+          </p>
+          <button class="btn btn-danger full-width" id="resetSeenBtn">Reset Seen URLs in jobs.db</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Toast Stack -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
+

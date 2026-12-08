@@ -1,6 +1,7 @@
 import os
 import re
 import sqlite3
+import sys
 from datetime import datetime
 from xml.etree import ElementTree as ET
 
@@ -67,8 +68,65 @@ NON_IT_EXCLUSIONS = [
 def init_db(db_path="jobs.db"):
     conn = sqlite3.connect(db_path)
     conn.execute("CREATE TABLE IF NOT EXISTS seen_jobs (url TEXT PRIMARY KEY)")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS opportunities (
+            url TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            source TEXT NOT NULL DEFAULT 'BongThom',
+            matched_keywords TEXT NOT NULL DEFAULT '',
+            first_seen TEXT NOT NULL,
+            last_seen TEXT NOT NULL,
+            is_new INTEGER NOT NULL DEFAULT 1,
+            bookmarked INTEGER NOT NULL DEFAULT 0,
+            dismissed INTEGER NOT NULL DEFAULT 0,
+            notes TEXT NOT NULL DEFAULT ''
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS scan_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ran_at TEXT NOT NULL,
+            mode TEXT NOT NULL,
+            total_scanned INTEGER NOT NULL DEFAULT 0,
+            total_matches INTEGER NOT NULL DEFAULT 0,
+            new_matches INTEGER NOT NULL DEFAULT 0,
+            portal_stats TEXT NOT NULL DEFAULT '{}'
+        )
+        """
+    )
     conn.commit()
     return conn
+
+
+def upsert_opportunity(conn, job, is_new=False, timestamp=None):
+    """Stores or refreshes rich metadata for a matched opportunity in SQLite."""
+    ts = timestamp or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    url = job.get("url", "").strip()
+    if not url:
+        return
+    title = job.get("title", "Untitled").strip()
+    source = job.get("source", "BongThom").strip()
+    keywords = job.get("matched_keywords")
+    if keywords is None:
+        keywords = get_matched_keywords(title)
+    kw_str = ", ".join(keywords) if isinstance(keywords, (list, tuple)) else str(keywords)
+
+    conn.execute(
+        """
+        INSERT INTO opportunities (url, title, source, matched_keywords, first_seen, last_seen, is_new)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(url) DO UPDATE SET
+            title = CASE WHEN excluded.title != '' THEN excluded.title ELSE opportunities.title END,
+            source = CASE WHEN excluded.source != '' THEN excluded.source ELSE opportunities.source END,
+            matched_keywords = CASE WHEN excluded.matched_keywords != '' THEN excluded.matched_keywords ELSE opportunities.matched_keywords END,
+            last_seen = excluded.last_seen,
+            is_new = CASE WHEN excluded.is_new = 1 THEN 1 ELSE opportunities.is_new END
+        """,
+        (url, title, source, kw_str, ts, ts, 1 if is_new else 0),
+    )
 
 def fetch_bongthom_listings():
     """
@@ -448,16 +506,21 @@ def is_matching_keyword(title, keywords=None):
 def filter_new_matches(listings, conn, dry_run=False):
     new_matches = []
     cursor = conn.cursor()
+    now_ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     for job in listings:
         if is_matching_keyword(job["title"]):
+            matched_kw = get_matched_keywords(job["title"])
+            job_copy = dict(job)
+            job_copy["matched_keywords"] = matched_kw
             cursor.execute("SELECT 1 FROM seen_jobs WHERE url = ?", (job["url"],))
             if not cursor.fetchone():
                 if not dry_run:
                     cursor.execute("INSERT INTO seen_jobs VALUES (?)", (job["url"],))
-                job_copy = dict(job)
-                job_copy["matched_keywords"] = get_matched_keywords(job["title"])
+                    upsert_opportunity(conn, job_copy, is_new=True, timestamp=now_ts)
                 new_matches.append(job_copy)
+            elif not dry_run:
+                upsert_opportunity(conn, job_copy, is_new=False, timestamp=now_ts)
 
     if not dry_run:
         conn.commit()
@@ -580,7 +643,67 @@ def send_telegram(bot_token, chat_id, jobs):
 
     print(f"Telegram notification dispatched successfully ({len(messages)} message(s)).")
 
-def fetch_all_listings():
+PORTALS = [
+    {
+        "id": "bongthom",
+        "name": "BongThom",
+        "label": "BongThom",
+        "description": "General, corporate, and NGO postings (RSS + HTML + API)",
+        "url": "https://www.bongthom.com",
+        "fetcher": fetch_bongthom_listings,
+    },
+    {
+        "id": "reliefweb",
+        "name": "ReliefWeb",
+        "label": "ReliefWeb Cambodia",
+        "description": "Official UN & international NGO consultancies and tenders",
+        "url": "https://reliefweb.int/jobs?search=Cambodia",
+        "fetcher": fetch_reliefweb_listings,
+    },
+    {
+        "id": "ccc",
+        "name": "CCC Cambodia",
+        "label": "CCC Cambodia",
+        "description": "Civil society RFPs, consultancies, and grants",
+        "url": "https://www.ccc-cambodia.org/en/announcements/jobs",
+        "fetcher": fetch_ccc_listings,
+    },
+    {
+        "id": "jobnet",
+        "name": "JobNet",
+        "label": "JobNet Cambodia",
+        "description": "Corporate IT, software engineering, and web vacancies",
+        "url": "https://www.jobnet.com.kh/jobs-in-information-technology",
+        "fetcher": fetch_jobnet_listings,
+    },
+    {
+        "id": "undp",
+        "name": "UNDP",
+        "label": "UNDP Procurement",
+        "description": "UNDP RFPs, RFQs, ITBs, and consultancies for Cambodia",
+        "url": "https://procurement-notices.undp.org/",
+        "fetcher": fetch_undp_listings,
+    },
+    {
+        "id": "ungm",
+        "name": "UNGM",
+        "label": "UNGM",
+        "description": "UN Global Marketplace tenders tagged for Cambodia",
+        "url": "https://www.ungm.org/Public/Notice",
+        "fetcher": fetch_ungm_listings,
+    },
+    {
+        "id": "worldbank",
+        "name": "World Bank",
+        "label": "World Bank",
+        "description": "Bank-financed tenders and consultant EOIs for Cambodia",
+        "url": "https://projects.worldbank.org",
+        "fetcher": fetch_worldbank_listings,
+    },
+]
+
+
+def fetch_all_listings(portal_ids=None, progress_callback=None):
     """
     Collects opportunity and project listings from multiple Cambodian portals:
     - BongThom (General, NGO, and corporate listings)
@@ -591,56 +714,30 @@ def fetch_all_listings():
     - UNGM (UN Global Marketplace notices tagged for Cambodia)
     - World Bank (Bank-financed tenders and consultant EOIs for Cambodia)
     """
+    selected_portals = PORTALS
+    if portal_ids is not None:
+        wanted = set(portal_ids)
+        selected_portals = [p for p in PORTALS if p["id"] in wanted or p["name"] in wanted]
+
     all_listings = []
+    total = len(selected_portals)
 
-    print("  [1/7] Fetching BongThom listings...")
-    bongthom_items = fetch_bongthom_listings()
-    for it in bongthom_items:
-        it.setdefault("source", "BongThom")
-    all_listings.extend(bongthom_items)
-    print(f"        ✓ {len(bongthom_items)} listings from BongThom")
-
-    print("  [2/7] Fetching ReliefWeb Cambodia consultancies & tenders...")
-    rw_items = fetch_reliefweb_listings()
-    for it in rw_items:
-        it.setdefault("source", "ReliefWeb")
-    all_listings.extend(rw_items)
-    print(f"        ✓ {len(rw_items)} listings from ReliefWeb")
-
-    print("  [3/7] Fetching CCC Cambodia announcements & RFPs...")
-    ccc_items = fetch_ccc_listings()
-    for it in ccc_items:
-        it.setdefault("source", "CCC Cambodia")
-    all_listings.extend(ccc_items)
-    print(f"        ✓ {len(ccc_items)} listings from CCC Cambodia")
-
-    print("  [4/7] Fetching JobNet Cambodia IT & engineering listings...")
-    jobnet_items = fetch_jobnet_listings()
-    for it in jobnet_items:
-        it.setdefault("source", "JobNet")
-    all_listings.extend(jobnet_items)
-    print(f"        ✓ {len(jobnet_items)} listings from JobNet Cambodia")
-
-    print("  [5/7] Fetching UNDP procurement notices...")
-    undp_items = fetch_undp_listings()
-    for it in undp_items:
-        it.setdefault("source", "UNDP")
-    all_listings.extend(undp_items)
-    print(f"        ✓ {len(undp_items)} listings from UNDP")
-
-    print("  [6/7] Fetching UNGM (UN Global Marketplace) notices...")
-    ungm_items = fetch_ungm_listings()
-    for it in ungm_items:
-        it.setdefault("source", "UNGM")
-    all_listings.extend(ungm_items)
-    print(f"        ✓ {len(ungm_items)} listings from UNGM")
-
-    print("  [7/7] Fetching World Bank procurement notices...")
-    wb_items = fetch_worldbank_listings()
-    for it in wb_items:
-        it.setdefault("source", "World Bank")
-    all_listings.extend(wb_items)
-    print(f"        ✓ {len(wb_items)} listings from World Bank")
+    for idx, portal in enumerate(selected_portals, start=1):
+        print(f"  [{idx}/{total}] Fetching {portal['label']} listings...")
+        if progress_callback:
+            progress_callback(portal["id"], "running", 0, None)
+        try:
+            items = portal["fetcher"]()
+            for it in items:
+                it.setdefault("source", portal["name"])
+            all_listings.extend(items)
+            print(f"        ✓ {len(items)} listings from {portal['label']}")
+            if progress_callback:
+                progress_callback(portal["id"], "done", len(items), None)
+        except Exception as e:
+            print(f"        ✗ {portal['label']} failed: {e}")
+            if progress_callback:
+                progress_callback(portal["id"], "error", 0, str(e))
 
     return all_listings
 
@@ -670,7 +767,23 @@ def main():
         action="store_true",
         help="Skip creating the result text file."
     )
+    parser.add_argument(
+        "--ui",
+        action="store_true",
+        help="Launch the interactive local Web UI dashboard."
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8080,
+        help="Port for the Web UI server when using --ui (default: 8080)."
+    )
     args = parser.parse_args()
+
+    if args.ui:
+        import app as web_app
+        web_app.run_server(port=args.port)
+        return
 
     token = os.getenv("TELEGRAM_BOT_TOKEN")
     chat_id = os.getenv("TELEGRAM_CHAT_ID")
@@ -713,11 +826,15 @@ def main():
             )
 
         if not args.dry_run:
+            now_ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             new_jobs = [j for j in all_matches if "NEW" in j.get("status", "")]
-            if new_jobs:
-                for j in new_jobs:
+            for j in all_matches:
+                is_new_job = "NEW" in j.get("status", "")
+                if is_new_job:
                     cursor.execute("INSERT OR IGNORE INTO seen_jobs VALUES (?)", (j["url"],))
-                conn.commit()
+                upsert_opportunity(conn, j, is_new=is_new_job, timestamp=now_ts)
+            conn.commit()
+            if new_jobs:
                 send_telegram(token, chat_id, new_jobs)
             else:
                 if not token or not chat_id:
@@ -757,5 +874,10 @@ def main():
     conn.close()
 
 if __name__ == "__main__":
+    if requests is None and os.environ.get("_SCRAPER_VENV_REEXEC") != "1":
+        venv_python = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".venv", "bin", "python")
+        if os.path.exists(venv_python):
+            os.environ["_SCRAPER_VENV_REEXEC"] = "1"
+            os.execv(venv_python, [venv_python] + sys.argv)
     main()
 
